@@ -55,9 +55,9 @@ function mcp_front_main($headers, $server, $body, $cors) {
 	$www = 'WWW-Authenticate: Bearer realm="RAD MCP", resource_metadata="'.$resmeta.'"';
 
 	// Demasiados tokens erróneos desde esta IP: se rechazan los erróneos sin más
-	// trabajo, pero un token válido sigue entrando (detrás de un proxy sin
-	// client_ip_header todos los clientes comparten IP y si no bastaría con mandar
-	// 20 tokens falsos para dejar fuera a todo el mundo; adivinar uno es inviable).
+	// trabajo, pero un token válido sigue entrando (varios clientes pueden compartir
+	// IP y si no bastaría con mandar 20 tokens falsos para dejar fuera a todos;
+	// adivinar uno es inviable).
 	$af_blocked = mcp_rate_count('af:'.$ip, 3600) >= (int)$rate['auth_failures_per_hour'];
 
 	$auth = mcp_auth_token(mcp_bearer($headers), $ip);

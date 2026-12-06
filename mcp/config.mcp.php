@@ -47,11 +47,6 @@ return array(
 	// Comprobación de IPpermitidas/IPdenegadas del usuario:
 	// 'issue' = al emitir el token, 'call' = en cada llamada, 'both' = las dos.
 	'check_ip' => 'both',
-	// IP del cliente. Por defecto REMOTE_ADDR, igual que el login web de RAD.
-	// Si hay un proxy de confianza (p. ej. cloudflared) puedes leer otra cabecera,
-	// pero solo cuando REMOTE_ADDR está en trusted_proxies.
-	'client_ip_header' => '',           // p. ej. 'CF-Connecting-IP'
-	'trusted_proxies' => array(),       // p. ej. array('10.0.0.5'), la IP del proxy
 
 	// Límites de frecuencia.
 	'rate' => array(

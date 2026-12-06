@@ -143,19 +143,9 @@ function mcp_endpoint_url() { return mcp_url('mcp.php'); }
 function mcp_issuer() { return mcp_url('oauth.php'); }
 function mcp_rad_url($query = '') { return mcp_public_base().'index.php'.($query !== '' ? '?'.$query : ''); }
 
-/* IP del cliente, como la ve RAD (REMOTE_ADDR) salvo proxy de confianza. */
+/* IP del cliente: REMOTE_ADDR, la misma que usa el login web de RAD. */
 function mcp_client_ip($server, $headers) {
-	$ip = isset($server['REMOTE_ADDR']) ? $server['REMOTE_ADDR'] : '';
-	$h = (string)mcp_cfg('client_ip_header');
-	if ($h !== '' && in_array($ip, (array)mcp_cfg('trusted_proxies'), true)) {
-		foreach ($headers as $k => $v) {
-			if (strcasecmp($k, $h) === 0) {
-				$v = trim(explode(',', $v)[0]);
-				if (filter_var($v, FILTER_VALIDATE_IP)) return $v;
-			}
-		}
-	}
-	return $ip;
+	return isset($server['REMOTE_ADDR']) ? $server['REMOTE_ADDR'] : '';
 }
 
 function mcp_request_headers() {
