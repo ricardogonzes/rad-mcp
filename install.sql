@@ -140,5 +140,5 @@ SELECT 'mcp', 'admin',
   '0', '20', 'Conector MCP: tokens, clientes OAuth y auditoria'
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM modulos x WHERE x.directorio='mcp' AND x.fichero='admin');
 
-REPLACE INTO mcp_settings (k, v) VALUES ('installed_version', '1.2.1');
+REPLACE INTO mcp_settings (k, v) VALUES ('installed_version', '1.2.2');
 INSERT IGNORE INTO mcp_settings (k, v) VALUES ('installed_at', CONCAT(NOW(), ' por install.sql'));

@@ -85,6 +85,9 @@ solo lee, y sirve también para producción. Las instrucciones están al princip
 
 ## Cambios
 
+- **1.2.2**
+  - Doble factor (2FA) de RAD 3: los códigos (`usuarios.mailcode`, `usuarios.secretcode`) no se leen nunca, y activar o
+    quitar el 2FA (`usuarios.dobleaut`) o cambiar el correo al que llega el código (`usuarios.email`) solo se hace por la web.
 - **1.2.1**
   - Generador: una columna añadida sin solapa va a la primera solapa (antes heredaba la última, p. ej. "Notas").
   - Las páginas que solo usan el motor CRUD en algún caso (como `contents/articulos`) se tratan como páginas.

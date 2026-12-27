@@ -82,6 +82,8 @@ return array(
 		'*.api_key',
 		'*.apikey',
 		'*.secret',
+		'*.secretcode',      // 2FA de RAD 3 (usuarios.secretcode / mailcode)
+		'*.mailcode',
 	),
 	// Campos que el MCP puede leer pero nunca escribir, aunque el usuario pueda
 	// hacerlo en la web: los que cambian permisos o el acceso de un usuario.
@@ -95,6 +97,8 @@ return array(
 		'usuarios.numfallos',
 		'usuarios.fechafallo',
 		'usuarios.fechacambioclave',
+		'usuarios.dobleaut',   // 2FA: activarlo o quitarlo, y el email al que llega el código
+		'usuarios.email',
 		'usuariosperfiles.*',
 		'perfilesmodulos.*',
 		'usuariosmodulos.*',
