@@ -223,6 +223,18 @@ function mcp_dev_fix_tabs(&$F) {
 	$first = key($ord);
 	if (trim((string)mcp_dev_get($F, 'OVERLAP'.$first)) === '') mcp_dev_set($F, 'OVERLAP'.$first, 'Datos');
 }
+/* Columnas añadidas sin solapa en un módulo con solapas: a la primera solapa. Si no, heredarían la última
+ * (en RAD un campo sin solapa va en la del campo anterior) y acabarían, p. ej., en "Notas". */
+function mcp_dev_tabs_for_added(&$F, $added) {
+	$map = mcp_dev_fieldmap($F);
+	$ord = array();
+	foreach ($map as $i => $n) { $o = (string)mcp_dev_get($F, 'FIELDORDER'.$i); $ord[$i] = ctype_digit($o) && $o !== '' ? (int)$o * 1000 + $i : 1000000 + $i; }
+	asort($ord);
+	$first = '';
+	foreach ($ord as $i => $x) { if (in_array($map[$i], $added, true)) continue; $first = trim((string)mcp_dev_get($F, 'OVERLAP'.$i)); break; }
+	if ($first === '') return;
+	foreach ($map as $i => $n) if (in_array($n, $added, true) && trim((string)mcp_dev_get($F, 'OVERLAP'.$i)) === '') mcp_dev_set($F, 'OVERLAP'.$i, $first);
+}
 function mcp_dev_maxidx($F) {
 	$max = -1;
 	foreach ($F as $e) if (preg_match('/^[A-Z_]+?(\d+)$/', $e[0], $x)) $max = max($max, (int)$x[1]);
@@ -721,6 +733,11 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 			$n = max((int)mcp_dev_get($F, 'numf'), mcp_dev_maxidx($F) + 1);
 			mcp_dev_set($F, 'numf', (string)$n);
 			if (!$hadtabs) mcp_dev_fix_tabs($F);   // módulos que ya tenían solapas: tal cual
+			if ($addc) {
+				$notab = array();
+				foreach ($addc as $c => $p) if (!is_array($p) || !isset($p['tab'])) $notab[] = $c;
+				if ($notab) mcp_dev_tabs_for_added($F, $notab);
+			}
 			$w = mcp_dev_job($ctx, 'gen_write', array('dir' => $dir, 'file' => $file, 'fields' => mcp_dev_pairs($F), 'reason' => $reason !== '' ? $reason : 'cambio por MCP'));
 			$res = array('module' => $dir.'/'.$file, 'files' => $w['written'], 'saved_previous_as' => $w['history_id'], 'definition' => mcp_dev_describe_form($F));
 			if ($row && $row['activo'] == '1') {

@@ -446,6 +446,8 @@ def main():
     ck('dev_update_module opciones y campos', ok, t[:200])
     ok, d, t = M.tool(dv, 'dev_add_columns', {'table': ti, 'columns': [{'name': 'telefono', 'type': 'varchar', 'length': 20}]}); ck('dev_add_columns', ok, t[:120])
     ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + ti, 'add_columns': {'telefono': {'title': 'Teléfono'}}}); ck('añadir la columna al módulo', ok, t[:150])
+    ftab = {f['name']: f['tab'] for f in d['definition']['fields']} if ok else {}
+    ck('columna añadida sin solapa va a la primera solapa (no a "Notas")', ftab.get('telefono') == 'Datos', ftab)
     ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + tc, 'add_subrecords': [{'module': D + '/' + ti, 'link': 'idCat', 'title': 'Artículos', 'tab': 'Artículos'}]})
     ck('sub-listado hijo', ok, t[:150])
     ok, d, t = M.tool(T['usr_rw'], 'get_record', {'module': D + '/' + tc, 'key': cid})
