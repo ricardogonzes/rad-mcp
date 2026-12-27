@@ -5,7 +5,7 @@
  * Crear tablas y crear o modificar módulos igual que en la web con phpGenRAD:
  * el ejecutor corre genform (que propone los campos como siempre), aquí se
  * aplican los cambios pedidos, validados uno a uno, y el ejecutor corre genmod
- * (que escribe .php y .prj.php). La entrada de menú se da de alta con el CRUD
+ * (RAD 2: genmod escribe .php y .prj.php; RAD 3: lib.gen3 escribe solo el .php, ver worker_gen3.php). La entrada de menú se da de alta con el CRUD
  * de admin/modulos. RAD decide si el usuario puede usar el Generador y
  * Administración → Módulos; el MCP solo añade límites (carpetas y tablas del
  * núcleo, nada de PHP ni JavaScript, entradas no públicas).
@@ -112,7 +112,7 @@ function mcp_dev_tool_defs() {
 				'fields' => array('type' => 'object', 'additionalProperties' => $field, 'description' => '{columna: propiedades}.'),
 				'menu' => $menu)), 'annotations' => $w),
 		array('name' => 'dev_update_module', 'title' => 'Generador: modificar módulo',
-			'description' => 'Modifica un módulo generado y lo vuelve a generar con phpGenRAD (.php y .prj.php a la vez). Guarda antes la versión actual; si el módulo nuevo no carga, vuelve solo a la anterior.',
+			'description' => 'Modifica un módulo generado y lo vuelve a generar con phpGenRAD. Guarda antes la versión actual; si el módulo nuevo no carga, vuelve solo a la anterior.',
 			'inputSchema' => array('type' => 'object', 'required' => array('module'), 'additionalProperties' => false, 'properties' => array(
 				'module' => $module, 'options' => $options,
 				'fields' => array('type' => 'object', 'additionalProperties' => $field, 'description' => '{campo: cambios}. Solo lo que cambia.'),
@@ -209,6 +209,20 @@ function mcp_dev_fieldmap($F) {
 	foreach ($F as $e) if (preg_match('/^NAME(\d+)$/', $e[0], $x) && $e[1] !== '') $m[(int)$x[1]] = $e[1];
 	return $m;
 }
+/* Si algún campo va en una solapa, el primero (y los que le siguen sin solapa) van en "Datos", como en los módulos
+ * de EDISA: RAD 3 no enseña en la ficha los campos sin solapa cuando el módulo tiene solapas. */
+function mcp_dev_fix_tabs(&$F) {
+	$map = mcp_dev_fieldmap($F);
+	if (!$map) return;
+	$any = false;
+	foreach ($map as $i => $n) if (trim((string)mcp_dev_get($F, 'OVERLAP'.$i)) !== '') $any = true;
+	if (!$any) return;
+	$ord = array();
+	foreach ($map as $i => $n) { $o = (string)mcp_dev_get($F, 'FIELDORDER'.$i); $ord[$i] = ctype_digit($o) && $o !== '' ? (int)$o * 1000 + $i : 1000000 + $i; }
+	asort($ord);
+	$first = key($ord);
+	if (trim((string)mcp_dev_get($F, 'OVERLAP'.$first)) === '') mcp_dev_set($F, 'OVERLAP'.$first, 'Datos');
+}
 function mcp_dev_maxidx($F) {
 	$max = -1;
 	foreach ($F as $e) if (preg_match('/^[A-Z_]+?(\d+)$/', $e[0], $x)) $max = max($max, (int)$x[1]);
@@ -279,7 +293,10 @@ function mcp_dev_apply_field(&$F, $i, $name, $props, $ctx, $table, &$cache, $is_
 	}
 	foreach ($props as $k => $v) {
 		switch ($k) {
-			case 'title': mcp_dev_set($F, 'TITLE'.$i, mcp_dev_text($v, "título de $name", 120)); break;
+			case 'title':
+				$tt = mcp_dev_text($v, "título de $name", 120);
+				if (substr($tt, 0, 1) === '_') mcp_dev_err("El título de $name no puede empezar por _ (el Generador lo escribiría como código PHP).");
+				mcp_dev_set($F, 'TITLE'.$i, $tt); break;
 			case 'help': mcp_dev_set($F, 'HELP'.$i, mcp_dev_text($v, "ayuda de $name", 500)); break;
 			case 'tab': mcp_dev_set($F, 'OVERLAP'.$i, mcp_dev_text($v, "solapa de $name", 60)); break;
 			case 'length':
@@ -475,6 +492,21 @@ function mcp_dev_menu_values($m, $ctx, $create) {
 	return $v;
 }
 
+/* Fila de cabecera del grupo de menú. RAD solo pinta un grupo si existe su fila (grupomenu sin fichero):
+ * si el grupo es nuevo, se crea con el CRUD de Administración → Módulos, con los perfiles del módulo y el bloque izquierdo. */
+function mcp_dev_ensure_group($ctx, $group, $dir, $perfiles, $user) {
+	if ($group === '') return null;
+	$T = mcp_const('_DBT_MODULES', 'modulos');
+	$g = mcp_one("SELECT idmodulo FROM `$T` WHERE grupomenu=? AND (fichero='' OR fichero IS NULL) AND (enlace='' OR enlace IS NULL)", 's', array($group));
+	if ($g) return array('idmod' => (int)$g['idmodulo'], 'created' => false);
+	$vals = array('grupomenu' => $group, 'literalmenu' => '', 'directorio' => $dir, 'fichero' => '', 'activo' => '1', 'visible' => '1',
+		'bloqueizquierdo' => '1', 'perfiles' => $perfiles, 'publico' => $perfiles ? '0' : '1', 'observaciones' => 'Grupo creado con el conector MCP por '.$user);
+	$c = mcp_worker_call(array('action' => 'create', 'idmod' => mcp_dev_admin_modulos(), 'args' => array('values' => $vals), 'dev' => true), $ctx);
+	if (empty($c['ok'])) throw new McpToolError('No se pudo crear la cabecera del grupo de menú: '.(isset($c['error']) ? $c['error'] : 'error'));
+	$g = mcp_one("SELECT idmodulo FROM `$T` WHERE grupomenu=? AND (fichero='' OR fichero IS NULL)", 's', array($group));
+	return array('idmod' => $g ? (int)$g['idmodulo'] : null, 'created' => true);
+}
+
 /* Fila de modulos para el menú: cualquiera (también grupos y módulos del núcleo), por idmod o "directorio/fichero". */
 function mcp_dev_menurow($m) {
 	$T = mcp_const('_DBT_MODULES', 'modulos');
@@ -578,11 +610,12 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 				mcp_dev_apply_field($F, $i, $fname, $props, $ctx, $table, $cache, true);
 			}
 			foreach ($map as $i => $fname) if ((string)mcp_dev_get($F, 'TITLE'.$i) === '') mcp_dev_set($F, 'TITLE'.$i, ucfirst($fname));
+			mcp_dev_fix_tabs($F);
 			$w = mcp_dev_job($ctx, 'gen_write', array('dir' => $dir, 'file' => $file, 'fields' => mcp_dev_pairs($F), 'reason' => 'alta'));
 
 			// Entrada de menú con el CRUD de Administración → Módulos.
 			$vals = array_merge(array('directorio' => $dir, 'fichero' => $file, 'grupomenu' => '', 'literalmenu' => (string)mcp_dev_get($F, 'GEN_title'),
-				'activo' => '1', 'visible' => '1', 'perfiles' => array_values(array_filter(explode(',', $ctx['session']['SESSION_profiles']))),
+				'activo' => '1', 'visible' => '1', 'bloqueizquierdo' => '1', 'perfiles' => array_values(array_filter(explode(',', $ctx['session']['SESSION_profiles']))),
 				'publico' => '0', 'observaciones' => 'Creado con el conector MCP por '.$user), $mv);
 			if (isset($mv['publico']) && $mv['publico'] === '1' && !isset($mv['perfiles'])) $vals['perfiles'] = array();
 			if (!isset($mv['visible']) && $vals['grupomenu'] === '') $vals['visible'] = '0';
@@ -598,6 +631,10 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 			$row = mcp_dev_modrow($dir, $file);
 			$res['idmod'] = $row ? (int)$row['idmodulo'] : null;
 			$res['menu'] = $vals;
+			if ($vals['grupomenu'] !== '' && $vals['visible'] === '1') {
+				try { $res['menu_group'] = mcp_dev_ensure_group($ctx, $vals['grupomenu'], $dir, $vals['perfiles'], $user); }
+				catch (McpToolError $e) { $res['menu_error'] = $e->getMessage(); }
+			}
 			$res['check'] = $row ? mcp_dev_smoke($ctx, (int)$row['idmodulo']) : array('ok' => false, 'error' => 'sin entrada en modulos');
 			if (!$res['check']['ok'] && $row) {
 				mcp_worker_call(array('action' => 'update', 'idmod' => mcp_dev_admin_modulos(), 'args' => array('key' => (int)$row['idmodulo'], 'values' => array('activo' => '0')), 'dev' => true), $ctx);
@@ -623,6 +660,8 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 			$table = (string)mcp_dev_get($F, 'tablename');
 			$cols = mcp_dev_colnames(mcp_dev_columns($ctx, $table, $cache));
 			$before = mcp_dev_fieldmap($F);
+			$hadtabs = false;
+			foreach ($before as $i => $n) if (trim((string)mcp_dev_get($F, 'OVERLAP'.$i)) !== '') $hadtabs = true;
 			// Columnas nuevas: las propone genform ("añadir campos de la tabla"); solo se toman esas.
 			if ($addc) {
 				foreach (array_keys($addc) as $c) {
@@ -673,7 +712,7 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 				if (in_array($fname, mcp_dev_fieldmap($F), true)) mcp_dev_err("El sub-listado $fname ya está en el módulo.");
 				$used = mcp_dev_fieldmap($F);
 				$i = 0; while (isset($used[$i])) $i++;
-				foreach (array('FIELDORDER' => '', 'NAME' => $fname, 'TITLE' => isset($s['title']) ? mcp_dev_text($s['title'], 'el título del sub-listado', 80) : $cf,
+				foreach (array('FIELDORDER' => '', 'NAME' => $fname, 'TITLE' => isset($s['title']) ? ltrim(mcp_dev_text($s['title'], 'el título del sub-listado', 80), '_') : $cf,
 					'LENGTH' => '800', 'ILENGTH' => '600', 'TYPE' => 'function', 'DTYPE' => 'function', 'EXTRA' => 'RAD_subbrowse.php',
 					'VDEFAULT' => $link, 'FUNCLINK' => $fname, 'OVERLAP' => isset($s['tab']) ? mcp_dev_text($s['tab'], 'la solapa', 60) : (isset($s['title']) ? (string)$s['title'] : $cf)) as $b => $v)
 					mcp_dev_set($F, $b.$i, $v, in_array($b, array('TYPE', 'DTYPE'), true) ? 'select' : 'text');
@@ -681,6 +720,7 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 			}
 			$n = max((int)mcp_dev_get($F, 'numf'), mcp_dev_maxidx($F) + 1);
 			mcp_dev_set($F, 'numf', (string)$n);
+			if (!$hadtabs) mcp_dev_fix_tabs($F);   // módulos que ya tenían solapas: tal cual
 			$w = mcp_dev_job($ctx, 'gen_write', array('dir' => $dir, 'file' => $file, 'fields' => mcp_dev_pairs($F), 'reason' => $reason !== '' ? $reason : 'cambio por MCP'));
 			$res = array('module' => $dir.'/'.$file, 'files' => $w['written'], 'saved_previous_as' => $w['history_id'], 'definition' => mcp_dev_describe_form($F));
 			if ($row && $row['activo'] == '1') {
@@ -700,7 +740,12 @@ function mcp_dev_tool_run($name, $args, $ctx, &$audit) {
 			if (!$vals) mcp_dev_err('No hay cambios que hacer.');
 			$r = mcp_worker_call(array('action' => 'update', 'idmod' => mcp_dev_admin_modulos(), 'args' => array('key' => (int)$row['idmodulo'], 'values' => $vals), 'dev' => true), $ctx);
 			if (empty($r['ok'])) mcp_dev_err(isset($r['error']) ? $r['error'] : 'No se pudo cambiar la entrada de menú.');
-			return array('data' => array('module' => $dir.'/'.$file, 'idmod' => (int)$row['idmodulo'], 'changed' => $vals));
+			$out = array('module' => $dir.'/'.$file, 'idmod' => (int)$row['idmodulo'], 'changed' => $vals);
+			if (isset($vals['grupomenu']) && $vals['grupomenu'] !== '' && $file !== '') {
+				$pf = isset($vals['perfiles']) ? $vals['perfiles'] : array_values(array_filter(explode(',', (string)$row['perfiles'])));
+				$out['menu_group'] = mcp_dev_ensure_group($ctx, $vals['grupomenu'], $dir, $pf, $user);
+			}
+			return array('data' => $out);
 
 		case 'dev_restore_module':
 			list($dir, $file, $row) = mcp_dev_resolve(mcp_arg($args, 'module', 'module', true));

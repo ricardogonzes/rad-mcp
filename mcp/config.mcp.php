@@ -108,7 +108,7 @@ return array(
 	// Con false desaparece para todos (herramientas, casilla y permiso rad.dev).
 	'dev_enabled' => true,
 	// Carpetas de modules/ que el MCP nunca toca (núcleo de RAD y librerías).
-	// Fuera de ellas solo modifica módulos generados (con .prj.php).
+	// Fuera de ellas solo modifica módulos generados (RAD 2: con .prj.php; RAD 3: cabecera del generador).
 	'dev_denied_dirs' => array('admin', 'barcode', 'c3', 'contents', 'coremods', 'd3', 'dompdf', 'mcp', 'phpDBAdmin',
 		'phpGenRAD', 'phpRAD', 'phpmailer', 'PHPExcel', 'signature', 'test', 'utilsdev', 'RADTEST', 'images', 'themes'),
 	// Tablas sobre las que no se generan módulos ni se añaden columnas (comodines admitidos).

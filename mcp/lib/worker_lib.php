@@ -233,7 +233,10 @@ function mcpw_module_file($dir, $file) {
 	$crud = false;
 	if ($found !== '' && substr($found, -4) === '.php') {
 		$src = @file_get_contents(MCP_DOCROOT.'/'.$found, false, null, 0, 300000);
-		$crud = $src !== false && strpos($src, 'phpRAD/RAD_common.php') !== false && strpos($src, '$fields[') !== false;
+		// RAD 2.x: incluye RAD_common.php y define $fields[...]. RAD 3.x: RAD_campo(...) e include de RAD_modulo.php.
+		$crud = $src !== false && (
+			(strpos($src, 'phpRAD/RAD_common.php') !== false && strpos($src, '$fields[') !== false)
+			|| (strpos($src, 'phpRAD/RAD_modulo.php') !== false && strpos($src, 'RAD_campo(') !== false));
 	}
 	return array('file' => $found, 'crud' => $crud);
 }
@@ -510,7 +513,8 @@ function mcpw_set_key($key, $update = false) {
 		if (!array_key_exists($kname, $key)) mcpw_fail('Falta el campo de clave '.$kname.'.');
 		$v = $key[$kname];
 		if (!mcp_key_ok($v)) mcpw_fail('Valor de clave no válido en '.$kname.'.');
-		$kf = isset($GLOBALS['findex'][$kname]) ? $GLOBALS['fields'][$GLOBALS['findex'][$kname]] : null;
+		$fx = isset($GLOBALS['RAD_findex']) && is_array($GLOBALS['RAD_findex']) ? $GLOBALS['RAD_findex'] : (isset($GLOBALS['findex']) ? $GLOBALS['findex'] : array()); // RAD 3: $RAD_findex
+		$kf = isset($fx[$kname]) ? $GLOBALS['fields'][$fx[$kname]] : null;
 		if ($kf && (preg_match('/^(auto_increment|num|int)/', (string)$kf->type) || preg_match('/^(auto_increment|num)/', (string)$kf->dtype))
 			&& !preg_match('/^-?[0-9]+(\.[0-9]+)?$/', trim((string)$v))) mcpw_fail('Valor de clave no válido en '.$kname.' (debe ser un número).');
 		$vals[$i] = (string)$v;
@@ -574,6 +578,7 @@ function mcpw_hook($stage) {
 		case 'before_delete': if ($S['action'] === 'delete') mcpw_before_write(); return false;
 		case 'before_update': if ($S['action'] === 'update') mcpw_before_write(); return false;
 		case 'before_insert': return false;
+		case 'theme': return false;   // normalRAD.php real (RAD 3: antes de RAD_sql)
 		case 'after_delete': if ($S['action'] === 'delete') mcpw_collect_write(array(), false); return false;
 		case 'after_update': if ($S['action'] === 'update') mcpw_collect_write(array(), false); return false;
 		case 'after_insert': if ($S['action'] === 'create') mcpw_collect_write(array(), false); return false;

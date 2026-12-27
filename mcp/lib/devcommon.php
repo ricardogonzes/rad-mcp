@@ -40,6 +40,9 @@ function mcp_dev_passthru_ok($name, $v) {
 	if (strpos($v, '$') !== false || strpos($v, '\\') !== false || strpos($v, '`') !== false || strpos($v, '<?') !== false || strpos($v, '?>') !== false) return false;
 	if ($name === 'coment' || $name === 'DESCRIPTION' || preg_match('/^DESCRIPTION\d+$/', $name)) return true;
 	if (preg_match('/[\x00-\x08\x0a-\x1f]/', $v)) return false;
+	// phpGenRAD (2.x genmod y 3.x RAD_escribeModulo) escribe sin comillas, como código PHP, un título de campo que empieza por "_"
+	// (pensado para constantes de idioma): solo se deja pasar un nombre de constante.
+	if (preg_match('/^TITLE\d+$/', $name) && substr($v, 0, 1) === '_' && !preg_match('/^_[A-Za-z0-9_]{1,60}$/', $v)) return false;
 	// Los campos por línea los escapa genmod (" -> \"); los de módulo no.
 	if (!preg_match('/^[A-Z_]+\d+$/', $name) && strpos($v, '"') !== false) return false;
 	return true;

@@ -6,7 +6,7 @@
  */
 if (!defined('MCP_RAD')) { http_response_code(404); exit; }
 
-define('MCP_VERSION', '1.1.0');
+define('MCP_VERSION', '1.2.0');
 define('MCP_DIR', dirname(__DIR__));                 // .../modules/mcp
 define('MCP_DOCROOT', dirname(dirname(MCP_DIR)));    // docroot de RAD
 define('MCP_MODDIR', basename(MCP_DIR));             // "mcp"

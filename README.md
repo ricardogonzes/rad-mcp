@@ -4,7 +4,7 @@ Módulo para RAD (EDISA) que deja a Claude (claude.ai, Claude Desktop o Claude C
 autoriza**: con sus perfiles y permisos, y siempre a través del motor de RAD (validaciones, hooks, log). No modifica ningún
 fichero de RAD.
 
-Requisitos: PHP 7.0–7.4 y mysqli, como RAD. No necesita Composer, Node ni servicios aparte.
+Requisitos: RAD 2.x (PHP 7.0–7.4) o RAD 3.x (PHP 8.x), con mysqli. No necesita Composer, Node ni servicios aparte.
 
 ## Instalación
 
@@ -14,7 +14,8 @@ Requisitos: PHP 7.0–7.4 y mysqli, como RAD. No necesita Composer, Node ni serv
 Crea las tablas `mcp_*` y las entradas de menú *Tokens MCP* (Mi Escritorio) y *MCP* (Administración). Se puede importar
 varias veces sin duplicar nada. Para comprobar la instalación, abre como admin `index.php?V_dir=mcp&V_mod=install`.
 
-- **Actualizar:** sustituye los ficheros y vuelve a importar `install.sql`.
+- **Actualizar:** sustituye los ficheros (conserva tu `config.mcp.local.php`) y vuelve a importar `install.sql`.
+  Si PHP usa opcache con `revalidate_freq`, espera unos segundos antes de probar: puede seguir sirviendo la versión anterior.
 - **Desinstalar:** importa `uninstall.sql` y borra la carpeta.
 
 ## Conectar Claude
@@ -34,7 +35,7 @@ Cada usuario gestiona y revoca sus tokens en *Tokens MCP*. El admin ve todos los
 - **Escritura** (si el token lo permite): `create_record`, `update_record`, `delete_record`, con los hooks y validaciones
   del módulo.
 - **Generador** (`dev_*`): crear tablas, generar y modificar módulos con phpGenRAD, editar el menú y volver a versiones
-  anteriores.
+  anteriores. Funciona con el generador de RAD 2 (`.php` + `.prj.php`) y con el de RAD 3 (solo `.php`); lo elige solo.
 
 El generador está activado por defecto. Para usarlo hacen falta tres cosas:
 - que RAD deje al usuario abrir phpGenRAD;
@@ -73,6 +74,25 @@ Otras opciones:
 - `public_url`: ponla si `_DEF_URL` no es la URL externa.
 - `worker_url`: ponla si el instalador dice que el ejecutor interno no responde (por ejemplo, porque Apache escucha en otro
   puerto).
+
+## Pruebas
+
+`tests/radmcp_test.py` es una batería de unas 270 comprobaciones (instalación por web y por SQL, usuarios y permisos,
+tokens, protocolo, inyecciones, generador, OAuth, límites, auditoría, desinstalación). `tests/upgrade_test.py` prueba la
+actualización desde la versión anterior. **Ejecútalas solo contra una instalación de RAD de pruebas**: crean y borran
+usuarios, tablas y módulos. Las instrucciones están al principio de cada script.
+
+## Cambios
+
+- **1.2.0**
+  - Seguridad: el generador rechaza títulos de campo que empiezan por `_` (phpGenRAD los escribe sin comillas, como código PHP).
+    **Actualiza si usas el generador por MCP.**
+  - Compatible con RAD 3.x (PHP 8): módulos con `RAD_modulo.php`/`RAD_campo` y generador nuevo sin `.prj.php`.
+  - Al crear un grupo de menú nuevo, crea también su fila de grupo (si no, el módulo no salía en el menú) y activa el bloque izquierdo.
+  - Los módulos con solapas tienen siempre una primera solapa, para que la web muestre todos los campos.
+  - Arreglado: se perdían filtros con `<>` al leer un módulo existente.
+  - El instalador acepta PHP 8 y genera el secreto del ejecutor si falta.
+- **1.1.0** Primera versión publicada.
 
 ## Licencia
 

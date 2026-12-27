@@ -14,6 +14,7 @@
  */
 if (!defined('MCP_RAD')) { http_response_code(404); exit; }
 require_once __DIR__.'/devcommon.php';
+require_once __DIR__.'/worker_gen3.php';
 
 function mcpw_dev_actions() { return array('dev_schema', 'dev_ddl', 'gen_form', 'gen_write', 'gen_restore'); }
 
@@ -74,6 +75,12 @@ function mcpw_dev_boot($job) {
 	$dir = isset($a['dir']) ? (string)$a['dir'] : ''; $file = isset($a['file']) ? (string)$a['file'] : '';
 	if (!mcp_dev_dir_ok($dir) || !mcp_dev_name_ok($file)) mcpw_fail('Carpeta o fichero no permitidos para el generador.');
 	$p = mcp_dev_paths($dir, $file);
+	// RAD 3: generador nuevo (lib.modulo.php), sin pasar por formularios web.
+	if (mcpw_dev_gen3()) {
+		mcpw_dev_uncache($p);
+		if ($S['action'] === 'gen_form') mcpw_finish(array('form' => mcpw_gen3_form($a, $dir, $file, $p)));
+		mcpw_finish(mcpw_gen3_write($a, $dir, $file, $p));
+	}
 	$params = array('V_dir' => 'phpGenRAD', 'V_mod' => 'indexRAD', 'V_idmod' => (string)$genrow['idmodulo'],
 		'name' => 'phpGenRAD', 'file' => 'indexRAD', 'idmod' => (string)$genrow['idmodulo'],
 		'blocksoff' => 'x');
@@ -180,8 +187,9 @@ function mcpw_dev_tables() {
 	return $out;
 }
 
-/* Módulos generados (con .prj.php) en carpetas permitidas: dir, file, tabla. */
+/* Módulos generados (RAD 2: con .prj.php) en carpetas permitidas: dir, file, tabla. */
 function mcpw_dev_projects() {
+	if (mcpw_dev_gen3()) return mcpw_gen3_projects();
 	$out = array();
 	foreach ((array)glob(MCP_DOCROOT.'/modules/*/*.prj.php') as $f) {
 		$dir = basename(dirname($f)); $file = substr(basename($f), 0, -8);
@@ -362,7 +370,9 @@ function mcpw_dev_check_pairs($pairs, $dir, $file) {
  * Devuelve lista de array(nombre, valor, tipo, marcado, valor_si_marcado) o null.
  */
 function mcpw_dev_parse_form($html, $fname) {
-	if (!preg_match_all('/<form\b([^>]*)>(.*?)<\/form>/is', $html, $fm, PREG_SET_ORDER)) return null;
+	// Atributos entre comillas pueden llevar ">" (genform pinta el filtro sin escapar: VALUE="estado<>'x'").
+	$AT = '((?:"[^"]*"|\'[^\']*\'|[^\'">])*)';
+	if (!preg_match_all('/<form\b'.$AT.'>(.*?)<\/form>/is', $html, $fm, PREG_SET_ORDER)) return null;
 	$dec = function ($s) { return html_entity_decode($s, ENT_QUOTES, 'UTF-8'); };
 	$attr = function ($a, $name) use ($dec) {
 		if (!preg_match('/(?:^|\s)'.$name.'\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]*)/i', $a, $m)) return null;
@@ -374,7 +384,7 @@ function mcpw_dev_parse_form($html, $fname) {
 		$n = $attr($f[1], 'name');
 		if ($n !== $fname) continue;
 		$out = array();
-		preg_match_all('/<(input|select|textarea)\b([^>]*)>(.*?)(?=<input\b|<select\b|<textarea\b|<\/select>|<\/textarea>|$)/is', $f[2], $mm, PREG_SET_ORDER);
+		preg_match_all('/<(input|select|textarea)\b'.$AT.'>(.*?)(?=<input\b|<select\b|<textarea\b|<\/select>|<\/textarea>|$)/is', $f[2], $mm, PREG_SET_ORDER);
 		foreach ($mm as $m) {
 			$tag = strtolower($m[1]); $a = $m[2]; $rest = $m[3];
 			$name = $attr($a, 'name');
@@ -389,7 +399,7 @@ function mcpw_dev_parse_form($html, $fname) {
 					$out[] = array($name, $chk ? ($v === '' ? 'on' : $v) : null, $type, $chk, $v === '' ? 'on' : $v);
 				} else $out[] = array($name, $v, $type, true, $v);
 			} elseif ($tag === 'select') {
-				preg_match_all('/<option\b([^>]*)>/i', $rest, $oo);
+				preg_match_all('/<option\b'.$AT.'>/i', $rest, $oo);
 				$first = null; $sel = null;
 				foreach ($oo[1] as $o) {
 					$ov = $attr($o, 'value'); if ($ov === null) $ov = '';

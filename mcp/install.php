@@ -85,14 +85,14 @@ function mcp_page_install() {
 
 	$inst = mcp_tables_installed();
 	$chk = array();
-	$chk[] = array('PHP '.PHP_VERSION, version_compare(PHP_VERSION, '7.0', '>=') && version_compare(PHP_VERSION, '8.0', '<'));
+	$chk[] = array('PHP '.PHP_VERSION, version_compare(PHP_VERSION, '7.0', '>='));   // RAD 2.x: PHP 7; RAD 3.x: PHP 8
 	$chk[] = array('mysqli + mysqlnd', class_exists('mysqli') && function_exists('mysqli_fetch_all'));
 	$chk[] = array('Conexión de RAD es mysqli (_DEF_dbtype MySQLI)', $RAD_dbi instanceof mysqli);
 	$chk[] = array('curl (opcional; si no, se usa file_get_contents)', function_exists('curl_init'));
 	$chk[] = array('random_bytes', function_exists('random_bytes'));
 	$chk[] = array('Carpeta overlay/ del módulo', is_file(MCP_DIR.'/overlay/modules/phpRAD/RAD_sql.php'));
 	$chk[] = array('Tablas mcp_* creadas', $inst);
-	$chk[] = array('Secreto del ejecutor', $inst && mcp_setting('worker_secret'));
+	$chk[] = array('Secreto del ejecutor', $inst && mcp_worker_secret());   // install.sql no lo trae: se genera aquí o en la primera llamada
 	$T = mcp_const('_DBT_MODULES', 'modulos');
 	$rows = mcp_all("SELECT idmodulo, fichero FROM `$T` WHERE directorio=?", 's', array(MCP_MODDIR));
 	$chk[] = array('Entradas en modulos ('.count($rows).'/3)', count($rows) >= 3);
