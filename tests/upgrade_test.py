@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Actualización 1.1.0 -> 1.2.0 en una instalación de PRUEBAS de RAD 2 (root en el servidor).
-  python3 -I upgrade_test.py --base ... --docroot ... --db ... --pkg <1.2.0> --old <1.1.0> --admin-pass-file ..."""
-import sys, os, secrets, json
+"""Actualización 1.1.0 -> 1.2.x en una instalación de PRUEBAS de RAD 2 (root en el servidor).
+  python3 -I upgrade_test.py --base ... --docroot ... --db ... --pkg <1.2.x> --old <1.1.0> --admin-pass-file ..."""
+import sys, os, re, secrets, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 old = sys.argv[sys.argv.index('--old') + 1]; i = sys.argv.index('--old'); del sys.argv[i:i + 2]
 import radmcp_test as R
@@ -27,13 +27,14 @@ if ok:
     ck('…y lo escribe como código PHP', 'title = _a.phpinfo();' in src)
     M.tool(tk, 'dev_restore_module', {'module': 'TMCP/TMCP_up', 'version': max(v['version'] for v in M.tool(tk, 'dev_get_module', {'module': 'TMCP/TMCP_up'})[1]['versions'])})
 
-R.section('Actualizar a la 1.2.0: copiar ficheros e importar install.sql')
+R.section('Actualizar a la versión nueva: copiar ficheros e importar install.sql')
+NEW = re.search(r"MCP_VERSION', '([0-9.]+)", open(os.path.join(pkg, 'mcp/lib/common.php')).read()).group(1)
 O.pkg = pkg; R.install_files(); rc, err = R.sqlfile(os.path.join(pkg, 'install.sql')); ck('1.2.0: install.sql sobre la 1.1.0', rc == 0, err)
-ck('versión instalada 1.2.0', sql("SELECT v FROM mcp_settings WHERE k='installed_version'") == [['1.2.0']])
+ck('versión instalada ' + NEW, sql("SELECT v FROM mcp_settings WHERE k='installed_version'") == [[NEW]])
 st, hd, b = adm.get('V_dir=mcp&V_mod=install'); chk = R.install_checks(b)
 ck('instalador: todo OK tras actualizar', chk and all(x[1] == 'ok' for x in chk), [x[0] for x in chk if x[1] != 'ok'])
 ck('sin duplicar menú ni tablas', R.mcp_rows() == 3 and R.mcp_tables() == R.ALL_TABLES)
-st, dd, b = M.rpc(tk, 'initialize'); ck('initialize anuncia 1.2.0', dd and dd['result']['serverInfo']['version'] == '1.2.0', b[:100])
+st, dd, b = M.rpc(tk, 'initialize'); ck('initialize anuncia ' + NEW, dd and dd['result']['serverInfo']['version'] == NEW, b[:100])
 ok, d, t = M.tool(tk, 'whoami'); ck('el token de la 1.1.0 sigue valiendo', ok and d['usuario'] == 't_up' and 'rad.dev' in d['token']['scope'], t[:100])
 ok, d, t = M.tool(tk, 'search', {'module': 'TMCP/TMCP_up'}); ck('los datos siguen', ok and d['total'] == 1 and 'ñ' in d['rows'][0]['nombre'], t[:100])
 ok, d, t = M.tool(tk, 'dev_get_module', {'module': 'TMCP/TMCP_up'}); ck('el historial de la 1.1.0 sigue', ok and len(d['versions']) >= 2, t[:100])

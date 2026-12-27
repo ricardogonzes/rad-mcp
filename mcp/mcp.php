@@ -85,7 +85,8 @@ function mcp_front_main($headers, $server, $body, $cors) {
 	for ($i = 0; $i < $n; $i++) {
 		if (mcp_rate_hit('m:'.$auth['usuario'], (int)$rate['calls_per_minute'], 60) || mcp_rate_hit('h:'.$auth['usuario'], (int)$rate['calls_per_hour'], 3600)) {
 			mcp_audit(array('usuario' => $auth['usuario'], 'token_id' => $auth['token_id'], 'ip' => $ip, 'method' => 'rate', 'outcome' => 'limited'));
-			mcp_send_json(429, mcp_rpc_error(null, -32000, 'Límite de llamadas superado. Espera un minuto.'), array_merge($cors, array('Retry-After: 60')));
+			$rid = is_array($msg) && $n === 1 && isset($msg['id']) && (is_int($msg['id']) || is_string($msg['id'])) ? $msg['id'] : null;
+			mcp_send_json(429, mcp_rpc_error($rid, -32000, 'Límite de llamadas superado. Espera un minuto.'), array_merge($cors, array('Retry-After: 60')));
 		}
 	}
 

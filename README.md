@@ -80,10 +80,15 @@ Otras opciones:
 `tests/radmcp_test.py` es una batería de unas 270 comprobaciones (instalación por web y por SQL, usuarios y permisos,
 tokens, protocolo, inyecciones, generador, OAuth, límites, auditoría, desinstalación). `tests/upgrade_test.py` prueba la
 actualización desde la versión anterior. **Ejecútalas solo contra una instalación de RAD de pruebas**: crean y borran
-usuarios, tablas y módulos. Las instrucciones están al principio de cada script.
+usuarios, tablas y módulos. `tests/e2e_public.py` prueba una instalación por su URL pública (proxy, TLS); sin `--write`
+solo lee, y sirve también para producción. Las instrucciones están al principio de cada script.
 
 ## Cambios
 
+- **1.2.1**
+  - Generador: una columna añadida sin solapa va a la primera solapa (antes heredaba la última, p. ej. "Notas").
+  - Las páginas que solo usan el motor CRUD en algún caso (como `contents/articulos`) se tratan como páginas.
+  - La respuesta 429 (límite de llamadas) devuelve el `id` de la petición.
 - **1.2.0**
   - Seguridad: el generador rechaza títulos de campo que empiezan por `_` (phpGenRAD los escribe sin comillas, como código PHP).
     **Actualiza si usas el generador por MCP.**

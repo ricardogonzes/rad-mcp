@@ -235,7 +235,9 @@ function mcpw_module_file($dir, $file) {
 		$src = @file_get_contents(MCP_DOCROOT.'/'.$found, false, null, 0, 300000);
 		// RAD 2.x: incluye RAD_common.php y define $fields[...]. RAD 3.x: RAD_campo(...) e include de RAD_modulo.php.
 		$crud = $src !== false && (
-			(strpos($src, 'phpRAD/RAD_common.php') !== false && strpos($src, '$fields[') !== false)
+			// (y el listado o el pie: contents/articulos usa RAD_common solo en un caso y es una página)
+			(strpos($src, 'phpRAD/RAD_common.php') !== false && strpos($src, '$fields[') !== false
+				&& (strpos($src, 'phpRAD/RAD_browse.php') !== false || strpos($src, 'phpRAD/RAD_foot.php') !== false))
 			|| (strpos($src, 'phpRAD/RAD_modulo.php') !== false && strpos($src, 'RAD_campo(') !== false));
 	}
 	return array('file' => $found, 'crud' => $crud);
