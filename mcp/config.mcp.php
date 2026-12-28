@@ -130,6 +130,24 @@ return array(
 	'subrecords_rows' => 10,        // filas de cada sub-listado en get_record
 	'max_value_length' => 65535,
 	'view_max_chars' => 20000,      // texto devuelto por view_module
+	// get_file: ficheros adjuntos de los registros. El resultado de una herramienta no puede pasar de ~1 MB:
+	// las imágenes se reducen y los textos largos se devuelven por trozos. Los PDF necesitan poppler-utils
+	// (pdftotext para el texto, pdftoppm para ver páginas como imagen).
+	'files' => array(
+		'enabled' => true,
+		'max_bytes' => 26214400,        // ficheros más grandes no se leen (25 MB)
+		'max_chars' => 100000,          // texto por llamada (luego next_offset)
+		'image_max_px' => 1568,         // lado mayor de las imágenes que se envían
+		'pdf_max_pages' => 5,           // páginas como imagen por llamada
+		'pdf_dpi' => 110,
+		'result_max_bytes' => 900000,
+		'tool_timeout' => 20,           // segundos para pdftotext/pdftoppm
+		// Subir ficheros (put_file / remove_file): mismos permisos que modificar el registro en la web.
+		'upload' => true,
+		'upload_max_bytes' => 10485760, // 10 MB por fichero (en base64 la petición ocupa un tercio más)
+		'upload_url' => true,           // put_file puede descargar de una URL https pública (nunca de la red interna)
+		'url_timeout' => 30,            // segundos para descargar una URL
+	),
 
 	// Auditoría (tabla mcp_audit).
 	'audit_retention_days' => 180,

@@ -116,6 +116,234 @@ class MCP:
 M = MCP()
 
 
+# ---------------------------------------------------------------- ficheros de prueba (get_file)
+def _pdf(content_ops):
+    objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+            '<< /Length %d >>\nstream\n%s\nendstream' % (len(content_ops), content_ops), '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    out = b'%PDF-1.4\n'; offs = []
+    for i, o in enumerate(objs):
+        offs.append(len(out)); out += ('%d 0 obj\n%s\nendobj\n' % (i + 1, o)).encode('latin1')
+    x = len(out)
+    out += ('xref\n0 %d\n0000000000 65535 f \n' % (len(objs) + 1)).encode() + b''.join(('%010d 00000 n \n' % o).encode() for o in offs)
+    out += ('trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objs) + 1, x)).encode()
+    return out
+
+
+def _zip(parts):
+    import io, zipfile
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w', zipfile.ZIP_DEFLATED) as z:
+        for n, c in parts.items(): z.writestr(n, c)
+    return b.getvalue()
+
+
+def _docx(text):
+    ct = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    rels = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    paras = ''.join('<w:p><w:r><w:t>%s</w:t></w:r></w:p>' % t for t in text)
+    doc = '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>%s<w:tbl><w:tr><w:tc><w:p><w:r><w:t>celda1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>celda2</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>' % paras
+    return _zip({'[Content_Types].xml': ct, '_rels/.rels': rels, 'word/document.xml': doc})
+
+
+def _xlsx():
+    wb = '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Presupuesto" sheetId="1"/></sheets></workbook>'
+    ss = '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Concepto</t></si><si><t>Importe</t></si><si><t>Técnico de sonido</t></si></sst>'
+    sh = '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2"><v>350.5</v></c></row></sheetData></worksheet>'
+    return _zip({'xl/workbook.xml': wb, 'xl/sharedStrings.xml': ss, 'xl/worksheets/sheet1.xml': sh})
+
+
+def _php_image(path, w, h, fmt):
+    code = ('$i=imagecreatetruecolor(%d,%d);for($k=0;$k<%d;$k++){imagesetpixel($i,mt_rand(0,%d),mt_rand(0,%d),mt_rand(0,0xffffff));}'
+            'imagefilledrectangle($i,10,10,60,60,0xff0000);image%s($i,"%s");') % (w, h, w * h // 3, w - 1, h - 1, fmt, path)
+    subprocess.run(['php', '-r', code], check=True)
+
+
+def _gf(tk, args):
+    """get_file: (ok, meta, bloques, bytes de la respuesta, texto de error)."""
+    st, d, b = M.rpc(tk, 'tools/call', {'name': 'get_file', 'arguments': args})
+    if not d or 'error' in d: return False, None, [], len(b), (d or {}).get('error', {}).get('message', b[:200])
+    r = d['result']; c = r.get('content') or []
+    if r.get('isError'): return False, None, c, len(b), c[0]['text'] if c else ''
+    return True, json.loads(c[0]['text']), c[1:], len(b), ''
+
+
+def files_section(D, ti, iid, cid, dv, T):
+    section('6b. Ficheros adjuntos (get_file)')
+    mod = D + '/' + ti
+    ok, d, t = M.tool(dv, 'dev_add_columns', {'table': ti, 'columns': [{'name': 'docs', 'type': 'text'}, {'name': 'foto', 'type': 'varchar', 'length': 255}]})
+    ck('añadir columnas docs y foto', ok, t[:120])
+    ok, d, t = M.tool(dv, 'dev_update_module', {'module': mod, 'add_columns': {'docs': {'title': 'Documentos', 'widget': 'file'}, 'foto': {'title': 'Foto', 'widget': 'image'}}})
+    ck('campos de tipo file e image en el módulo', ok, t[:150])
+    ok, d, t = M.tool(T['usr_ro'], 'describe_module', {'module': mod}); fl = {f['name']: f for f in d['fields']} if ok else {}
+    ck('describe: el campo fichero apunta a get_file', 'get_file' in fl.get('docs', {}).get('note', ''), fl.get('docs'))
+    base = os.path.join(O.docroot, 'files', O.db); sub = os.path.join(base, '2026-12'); os.makedirs(sub, exist_ok=True)
+    pre = '2026-12/28-10-20-%02d.t_usr.'
+    names = ['informe.docx', 'presupuesto.xlsx', 'rider.pdf', 'plano.pdf', 'notas.txt', 'raro.bin', 'grande.txt']
+    stored = [pre % i + n for i, n in enumerate(names)]
+    blobs = [_docx(['Rider técnico «ñ»', 'Mesa de mezclas digital']), _xlsx(),
+             _pdf('BT /F1 18 Tf 72 720 Td (Rider tecnico del evento con mesa de mezclas, microfonos y monitores de escenario) Tj ET'),
+             _pdf('0 0 1 rg 100 100 300 300 re f'), 'Línea 1 con acentos áéí\nLínea 2'.encode('latin1'), os.urandom(3000), ('0123456789' * 25000).encode()]
+    for s_, b_ in zip(stored, blobs):
+        open(os.path.join(base, s_), 'wb').write(b_)
+    img_big, img_small = pre % 50 + 'foto grande.jpg', pre % 51 + 'logo.png'
+    _php_image(os.path.join(base, img_big), 3000, 2000, 'jpeg'); _php_image(os.path.join(base, img_small), 120, 80, 'png')
+    subprocess.run(['chown', '-R', 'www-data:www-data', base])
+    sql("UPDATE %s SET docs='%s', foto='%s' WHERE idItem=%s" % (ti, '\\n'.join(stored), img_small, iid))
+    ok, d, t = M.tool(T['usr_ro'], 'get_record', {'module': mod, 'key': iid})
+    fls = (d or {}).get('record', {}).get('docs__files', [])
+    ck('get_record lista los ficheros (número y nombre original)', ok and len(fls) == 7 and fls[0] == {'file': 1, 'name': 'informe.docx'}, fls[:2])
+    tk = T['usr_ro']
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs'}); ck('varios ficheros sin "file": pide cuál', not ok and 'indica' in e, e)
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 1})
+    ck('docx → texto (párrafos y celdas, con ñ), token de solo lectura', ok and c[0]['type'] == 'text' and 'Rider técnico «ñ»' in c[0]['text'] and 'celda1\tcelda2' in c[0]['text'], (e, c[:1]))
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 'presupuesto.xlsx'})
+    ck('xlsx por nombre → hojas como texto', ok and '## Presupuesto' in c[0]['text'] and 'Técnico de sonido;;350.5' in c[0]['text'], (e, c[:1]))
+    has_pop = bool(shutil.which('pdftotext'))
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 3})
+    if has_pop:
+        ck('PDF con texto → texto (pdftotext)', ok and 'mesa de mezclas' in c[0]['text'] and m.get('pages') == 1, (e, m))
+        ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 4})
+        ck('PDF sin texto → imagen de la página (pdftoppm)', ok and c and c[-1]['type'] == 'image' and m.get('page_images') == [1], (e, m))
+        ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 3, 'pages': '1'})
+        ck('PDF con pages → imagen', ok and any(x['type'] == 'image' for x in c), (e, m))
+        ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 3, 'pages': '9'}); ck('PDF página que no existe: error', not ok, e)
+    else:
+        ck('PDF sin poppler-utils: error que lo explica', not ok and 'poppler' in e, e)
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 5})
+    ck('txt en Latin-1 → UTF-8', ok and 'acentos áéí' in c[0]['text'], (e, c[:1]))
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 6}); ck('binario desconocido: error claro', not ok and 'no puede leer' in e, e)
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 7})
+    ck('texto largo por trozos (next_offset) y resultado < 1 MB', ok and m.get('next_offset') == 100000 and n < 1000000, (e, m and m.get('next_offset'), n))
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs', 'file': 7, 'offset': 200000})
+    ck('segundo trozo hasta el final', ok and 'next_offset' not in m and m['returned_chars'] == 50000, (e, m))
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'foto'})
+    ck('imagen pequeña → bloque image sin cambios', ok and c[0]['type'] == 'image' and c[0]['mimeType'] == 'image/png' and not m.get('resized'), (e, m))
+    sql("UPDATE %s SET foto='%s' WHERE idItem=%s" % (ti, img_big, iid))
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'foto'})
+    ck('imagen grande → reducida, resultado < 1 MB', ok and c[0]['type'] == 'image' and m.get('resized') and n < 1000000, (e, m, n))
+    # seguridad
+    for name, a in [('campo que no es fichero', {'field': 'titulo'}), ('campo inexistente', {'field': 'nohay'}), ('número fuera de rango', {'field': 'docs', 'file': 99}),
+                    ('nombre con ..', {'field': 'docs', 'file': '../../../config.php'}), ('registro inexistente', {'field': 'docs', 'key': 999999}),
+                    ('argumento desconocido', {'field': 'docs', 'file': 1, 'path': '/etc/passwd'}), ('pages raro', {'field': 'docs', 'file': 3, 'pages': '1;id'})]:
+        args = dict({'module': mod, 'key': iid}, **a)
+        ok, m, c, n, e = _gf(tk, args); ck('get_file rechaza %s' % name, not ok, e[:100])
+    secret = os.path.join(O.docroot, 'config.php')
+    os.symlink(secret, os.path.join(sub, 'enlace.txt'))
+    for name, val in [('ruta con ..', '../../config.php'), ('ruta absoluta', secret), ('enlace simbólico fuera de files/', '2026-12/enlace.txt')]:
+        sql("UPDATE %s SET docs='%s' WHERE idItem=%s" % (ti, val, iid))
+        ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs'})
+        ck('valor guardado malicioso (%s): no lee nada' % name, not ok and 'no está en el servidor' in e and 'DB_' not in json.dumps(c), e[:100])
+    os.remove(os.path.join(sub, 'enlace.txt'))
+    sql("UPDATE %s SET docs='%s' WHERE idItem=%s" % (ti, stored[0], iid))
+    ok, m, c, n, e = _gf(T['usr_ro'], {'module': 'admin/usuarios', 'key': 1, 'field': 'foto'})
+    ck('módulo sin permiso o vetado: rechazado', not ok, e[:100])
+    write_local_config({'files': {'enabled': False}})
+    ok, m, c, n, e = _gf(tk, {'module': mod, 'key': iid, 'field': 'docs'})
+    ck('files.enabled=false: get_file desactivado', not ok and 'desactivada' in e, e)
+    write_local_config(None)
+    ck('la auditoría guarda el fichero leído', bool(sql("SELECT 1 FROM mcp_audit WHERE tool='get_file' AND outcome='ok' AND message LIKE 'docs: informe.docx%'")))
+
+
+
+def _db_docs(ti, iid, col='docs'):
+    r = sql("SELECT %s FROM %s WHERE idItem=%s" % (col, ti, iid))
+    v = ((r[0][0] or '') if r else '')
+    v = '' if v == 'NULL' else v.replace('\\n', '\n')   # el cliente mysql escribe los saltos como \n
+    return [x for x in v.split('\n') if x.strip()]
+
+
+def _uptmp():
+    import glob
+    return glob.glob('/tmp/radmcp-up-*') + glob.glob('/tmp/systemd-private-*apache2*/tmp/radmcp-up-*')
+
+
+def upload_section(D, ti, iid, T, W):
+    section('6c. Subir y quitar ficheros (put_file / remove_file)')
+    mod = D + '/' + ti; rw = T['usr_rw']
+    base = os.path.join(O.docroot, 'files', O.db)
+    before = _db_docs(ti, iid)
+    ok, d, t = M.tool(rw, 'update_record', {'module': mod, 'key': iid, 'values': {'titulo': 'Con ficheros'}})
+    ck('update_record de otro campo conserva los ficheros (antes los vaciaba)', ok and _db_docs(ti, iid) == before and before, (t[:150], _db_docs(ti, iid)))
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': 'resumen del bolo.md', 'text': '# Resumen\nMontaje a las 10:00, «ñ» y €'})
+    docs = _db_docs(ti, iid)
+    ck('put_file text (add): se añade con el nombre de RAD', ok and len(docs) == 2 and docs[0] == before[0] and re.match(r'^\d{4}-\d{1,2}/\d{1,2}-\d{1,2}-\d{1,2}-\d{1,2}\.(t_usr|\d+)\.resumen_del_bolo\.md$', docs[1])
+       and d.get('file_name') == 'resumen_del_bolo.md' and len(d.get('files', [])) == 2, (t[:200], docs))
+    ck('el fichero está en files/<bd>/ con el contenido en UTF-8', len(docs) == 2 and open(os.path.join(base, docs[-1]), 'rb').read() == '# Resumen\nMontaje a las 10:00, «ñ» y €'.encode(), docs)
+    ok, m, c, n, e = _gf(T['usr_ro'], {'module': mod, 'key': iid, 'field': 'docs', 'file': 'resumen_del_bolo.md'})
+    ck('get_file lee lo subido', ok and 'Montaje a las 10:00' in c[0]['text'], e)
+    ck('no quedan temporales radmcp-up-*', not _uptmp(), _uptmp())
+    tmpimg = os.path.join(O.docroot, 'files', 'tmp-mcp-test.png'); _php_image(tmpimg, 64, 48, 'png'); png = base64.b64encode(open(tmpimg, 'rb').read()).decode(); os.remove(tmpimg)
+    oldfoto = _db_docs(ti, iid, 'foto')
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'foto', 'name': 'logo nuevo.png', 'base64': 'data:image/png;base64,' + png, 'mode': 'replace'})
+    foto = _db_docs(ti, iid, 'foto')
+    ck('put_file base64 (replace) en un campo de imagen', ok and len(foto) == 1 and foto[0].endswith('.logo_nuevo.png'), (t[:200], foto))
+    gone = oldfoto and not os.path.exists(os.path.join(base, oldfoto[0]))
+    ck('replace: RAD_unlink quita el anterior (a files/deleted si _DEF_KeepDelete=1)', gone, oldfoto)
+    ok, m, c, n, e = _gf(T['usr_ro'], {'module': mod, 'key': iid, 'field': 'foto'})
+    ck('get_file de la imagen subida', ok and c[0]['type'] == 'image', e)
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'foto', 'name': 'x.png', 'text': 'no soy una imagen'})
+    ck('campo de imagen rechaza lo que no es imagen', not ok and 'imagen' in t and _db_docs(ti, iid, 'foto') == foto, t[:150])
+    for nm, want in [('script.php', '.script.php.txt'), ('pagina.html', '.pagina.html.txt'), ('doble.php.jpg', '.doble.php.jpg.txt'), ('dibujo.svg', '.dibujo.svg.txt')]:
+        ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': nm, 'text': '<?php echo 1;'})
+        last = _db_docs(ti, iid)[-1]
+        ck('nombre peligroso %s → .txt' % nm, ok and last.endswith(want) and os.path.exists(os.path.join(base, last)), (t[:150], last))
+    n0 = len(_db_docs(ti, iid))
+    for name, a in [('nombre con carpeta', {'name': '../x.txt', 'text': 'a'}), ('nombre que empieza por punto', {'name': '.htaccess', 'text': 'a'}),
+                    ('sin contenido', {'name': 'a.txt'}), ('dos contenidos', {'name': 'a.txt', 'text': 'a', 'base64': 'YQ=='}),
+                    ('base64 no válido', {'name': 'a.bin', 'base64': '###'}), ('vacío', {'name': 'a.txt', 'text': ''}),
+                    ('campo que no es fichero', {'field': 'titulo', 'name': 'a.txt', 'text': 'a'}), ('mode raro', {'name': 'a.txt', 'text': 'a', 'mode': 'todo'}),
+                    ('ruta temporal propia', {'name': 'a.txt', 'text': 'a', 'tmp': '/etc/passwd'}),
+                    ('url http', {'name': 'a.txt', 'url': 'http://example.com/'}), ('url 127.0.0.1', {'name': 'a.txt', 'url': 'https://127.0.0.1/'}),
+                    ('url red interna', {'name': 'a.txt', 'url': 'https://10.0.0.1/'}), ('url CGNAT', {'name': 'a.txt', 'url': 'https://100.64.0.1/'}),
+                    ('url localhost', {'name': 'a.txt', 'url': 'https://localhost/'}), ('url con puerto', {'name': 'a.txt', 'url': 'https://example.com:8443/'}),
+                    ('url con usuario', {'name': 'a.txt', 'url': 'https://u:p@example.com/'}), ('url file://', {'name': 'a.txt', 'url': 'file:///etc/passwd'})]:
+        args = dict({'module': mod, 'key': iid, 'field': 'docs'}, **a)
+        ok, d, t = M.tool(rw, 'put_file', args); ck('put_file rechaza %s' % name, not ok, t[:100])
+    ck('los rechazos no cambian el registro', len(_db_docs(ti, iid)) == n0, _db_docs(ti, iid))
+    ok, d, t = M.tool(T['usr_ro'], 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': 'a.txt', 'text': 'a'})
+    ck('token de solo lectura no sube', not ok and 'lectura' in t, t[:100])
+    ok, d, t = M.tool(rw, 'put_file', {'module': 'admin/usuarios', 'key': 1, 'field': 'foto', 'name': 'a.png', 'base64': png})
+    ck('módulo sin permiso: rechazado', not ok, t[:100])
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': 'LICENSE.txt', 'url': 'https://github.com/python/cpython/raw/main/LICENSE'})
+    last = _db_docs(ti, iid)[-1] if _db_docs(ti, iid) else ''
+    ck('put_file url https (con redirección a otro servidor)', ok and last.endswith('.LICENSE.txt') and b'Python' in open(os.path.join(base, last), 'rb').read(), t[:200])
+    write_local_config({'files': {'upload_max_bytes': 1000}})
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': 'a.txt', 'text': 'x' * 2000}); ck('tamaño máximo (text)', not ok and 'máximo' in t, t[:100])
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': 'a.txt', 'url': 'https://github.com/python/cpython/raw/main/LICENSE'})
+    ck('tamaño máximo (url, se corta la descarga)', not ok and 'máximo' in t, t[:100])
+    write_local_config({'files': {'upload': False}})
+    st, dd, b = M.rpc(rw, 'tools/list'); nl = [x['name'] for x in dd['result']['tools']] if dd else []
+    ck('files.upload=false: sin put_file/remove_file y get_file sigue', 'put_file' not in nl and 'remove_file' not in nl and 'get_file' in nl, nl)
+    ok, d, t = M.tool(rw, 'put_file', {'module': mod, 'key': iid, 'field': 'docs', 'name': 'a.txt', 'text': 'a'}); ck('files.upload=false: put_file rechazado', not ok and 'desactivada' in t, t[:100])
+    write_local_config(None)
+    st, dd, b = M.rpc(rw, 'tools/list'); nl = [x['name'] for x in dd['result']['tools']] if dd else []
+    ck('tools/list con escritura: put_file y remove_file', 'put_file' in nl and 'remove_file' in nl, nl)
+    st, dd, b = M.rpc(T['usr_ro'], 'tools/list'); nl = [x['name'] for x in dd['result']['tools']] if dd else []
+    ck('tools/list de solo lectura: sin put_file', 'put_file' not in nl and 'get_file' in nl, nl)
+    # quitar
+    docs = _db_docs(ti, iid); md = [x for x in docs if x.endswith('resumen_del_bolo.md')]
+    ok, d, t = M.tool(rw, 'remove_file', {'module': mod, 'key': iid, 'field': 'docs'})
+    ck('remove_file con varios ficheros y sin file: pide cuál', not ok and 'indica' in t, t[:100])
+    ok, d, t = M.tool(rw, 'remove_file', {'module': mod, 'key': iid, 'field': 'docs', 'file': 'resumen_del_bolo.md'})
+    after = _db_docs(ti, iid)
+    ck('remove_file por nombre: fuera del campo y del disco (RAD_unlink)', ok and md and md[0] not in after and len(after) == len(docs) - 1
+       and not os.path.exists(os.path.join(base, md[0])), (t[:150], after))
+    ok, d, t = M.tool(rw, 'remove_file', {'module': mod, 'key': iid, 'field': 'docs', 'file': 99}); ck('remove_file número fuera de rango', not ok, t[:100])
+    ok, d, t = M.tool(rw, 'remove_file', {'module': mod, 'key': iid, 'field': 'docs', 'file': 1})
+    ck('remove_file por número', ok and _db_docs(ti, iid) == after[1:], (t[:150], _db_docs(ti, iid)))
+    ok, d, t = M.tool(rw, 'get_record', {'module': mod, 'key': iid}); r = (d or {}).get('record', {})
+    ck('get_record refleja los cambios', ok and len(r.get('docs__files', [])) == len(after) - 1 and r.get('titulo') == 'Con ficheros', r.get('docs__files'))
+    st, hd, b = W['t_usr'].get('V_dir=%s&V_mod=%s&func=detail&par0=%s' % (D, ti, iid))
+    # RAD oculta el nombre (op=download&file=<id>): se cuentan los enlaces y se descarga la imagen para compararla
+    sec = re.search(r"IDV0_docs'(.*?)HIDV0_docs", b, re.S); nl = len(re.findall(r'op=download&(?:amp;)?file=', sec.group(1))) if sec else -1
+    im = re.search(r"IDV0_foto'.*?SRC=\"index\.php\?([^\"]*op=download&(?:amp;)?file=[0-9a-f]+)", b, re.S)
+    st2, hd2, b2 = W['t_usr'].get(im.group(1).replace('&amp;', '&')) if im else (0, {}, '')
+    ck('la ficha web muestra los ficheros y la imagen subida (misma descarga)', st == 200 and nl == len(after) - 1 and im and st2 == 200 and 'PNG' in b2[:8], (st, nl, bool(im), st2, b2[:8]))
+    ck('auditoría de put_file y remove_file', bool(sql("SELECT 1 FROM mcp_audit WHERE tool='put_file' AND outcome='ok' AND message LIKE 'docs: +resumen_del_bolo.md (text,%'"))
+       and bool(sql("SELECT 1 FROM mcp_audit WHERE tool='remove_file' AND outcome='ok' AND message LIKE 'docs: -resumen_del_bolo.md%'")))
+    ck('no quedan temporales radmcp-up-*', not _uptmp(), _uptmp())
+
 def tok_ok(t):
     return M.rpc(t, 'ping')[0] == 200
 
@@ -526,6 +754,10 @@ def main():
     # datos por la web y por MCP iguales
     st, hd, b = W['t_usr'].get('V_dir=%s&V_mod=%s&func=detail&par0=%s' % (D, ti, iid))
     ck('la ficha web muestra el texto con ñ y comillas', 'Ferretería «ñ»' in b and 'Martillo' in b, '')
+
+    # ============================================================ 6b. ficheros adjuntos
+    files_section(D, ti, iid, cid, dv, T)
+    upload_section(D, ti, iid, T, W)
 
     # ============================================================ 7. cambios de permisos en caliente
     section('7. Cambios de permisos en caliente (por la web de RAD)')

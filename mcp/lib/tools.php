@@ -6,6 +6,7 @@
  */
 if (!defined('MCP_RAD')) { http_response_code(404); exit; }
 require_once __DIR__.'/dev.php';
+require_once __DIR__.'/files.php';
 
 function mcp_tool_defs() {
 	$module = array('type' => array('integer', 'string'),
@@ -57,6 +58,33 @@ function mcp_tool_defs() {
 				'module' => $module, 'key' => $key,
 				'include_subrecords' => array('type' => 'boolean', 'description' => 'Por defecto true.'),
 				'subrecords_limit' => array('type' => 'integer', 'minimum' => 0, 'maximum' => 50))), 'annotations' => $ro),
+		array('name' => 'get_file', 'title' => 'Leer fichero adjunto',
+			'description' => 'Lee un fichero adjunto de un registro (campo de tipo fichero o imagen) para que lo veas: las imágenes llegan como imagen; PDF, Word, Excel, PowerPoint, OpenDocument, CSV y texto, como texto; los PDF escaneados, como imágenes de sus páginas. get_record lista los ficheros de cada campo en <campo>__files. Mismos permisos que ver la ficha en la web.',
+			'inputSchema' => array('type' => 'object', 'required' => array('module', 'key', 'field'), 'additionalProperties' => false, 'properties' => array(
+				'module' => $module, 'key' => $key,
+				'field' => array('type' => 'string', 'description' => 'Campo de tipo fichero o imagen.'),
+				'file' => array('type' => array('integer', 'string'), 'description' => 'Si el campo tiene varios ficheros: su número (1, 2...) o su nombre, como en <campo>__files.'),
+				'offset' => array('type' => 'integer', 'minimum' => 0, 'description' => 'Para textos largos: carácter desde el que seguir (next_offset de la llamada anterior).'),
+				'pages' => array('type' => 'string', 'description' => 'Solo PDF: páginas que ver como imagen, p. ej. "2" o "1-3" (máximo 5). Útil para planos, tablas o PDF escaneados.'))),
+			'annotations' => $ro),
+		array('name' => 'put_file', 'title' => 'Subir fichero adjunto',
+			'description' => 'Guarda un fichero en un campo de tipo fichero o imagen de un registro, como subirlo en "Editar" de RAD (nombre y carpeta de RAD, hooks y log con tu usuario). El contenido va en uno solo de: text (texto que escribes tú: CSV, Markdown, informes...), base64 (binario; pequeño, el máximo de la petición es '.round((int)mcp_file_cfg('upload_max_bytes', 10485760) / 1048576).' MB) o url (https pública: el servidor la descarga). mode add (por defecto) lo añade a los que ya hay; replace sustituye todos (los anteriores van a la papelera de RAD). Confirma con la persona antes de reemplazar.',
+			'inputSchema' => array('type' => 'object', 'required' => array('module', 'key', 'field', 'name'), 'additionalProperties' => false, 'properties' => array(
+				'module' => $module, 'key' => $key,
+				'field' => array('type' => 'string', 'description' => 'Campo de tipo fichero o imagen (en un campo de imagen solo JPEG, PNG, GIF o WebP).'),
+				'name' => array('type' => 'string', 'description' => 'Nombre del fichero con su extensión, p. ej. presupuesto.csv.'),
+				'text' => array('type' => 'string', 'description' => 'Contenido de texto (se guarda en UTF-8).'),
+				'base64' => array('type' => 'string', 'description' => 'Contenido binario en base64.'),
+				'url' => array('type' => 'string', 'description' => 'Dirección https pública de la que descargar el fichero.'),
+				'mode' => array('type' => 'string', 'enum' => array('add', 'replace')))),
+			'annotations' => array('readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true)),
+		array('name' => 'remove_file', 'title' => 'Quitar fichero adjunto',
+			'description' => 'Quita un fichero de un campo de tipo fichero o imagen, como en "Editar" de RAD (va a la papelera de RAD, files/deleted). Confirma con la persona antes de quitarlo.',
+			'inputSchema' => array('type' => 'object', 'required' => array('module', 'key', 'field'), 'additionalProperties' => false, 'properties' => array(
+				'module' => $module, 'key' => $key,
+				'field' => array('type' => 'string'),
+				'file' => array('type' => array('integer', 'string'), 'description' => 'Si el campo tiene varios ficheros: su número (1, 2...) o su nombre, como en <campo>__files.'))),
+			'annotations' => array('readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => false, 'openWorldHint' => false)),
 		array('name' => 'create_record', 'title' => 'Crear registro',
 			'description' => 'Crea un registro como el formulario "Nuevo" de RAD: aplica valores por defecto, validaciones, hooks y triggers, y queda en el log de RAD con tu usuario.',
 			'inputSchema' => array('type' => 'object', 'required' => array('module', 'values'), 'additionalProperties' => false, 'properties' => array(
@@ -87,12 +115,15 @@ function mcp_tool_defs() {
 	);
 }
 
-function mcp_write_tools() { return array('create_record', 'update_record', 'delete_record'); }
+function mcp_write_tools() { return array('create_record', 'update_record', 'delete_record', 'put_file', 'remove_file'); }
+function mcp_upload_on() { return mcp_file_cfg('enabled', true) && mcp_file_cfg('upload', true); }
 
 function mcp_tools_list($ctx) {
 	$out = array();
 	foreach (mcp_tool_defs() as $t) {
 		if (in_array($t['name'], mcp_write_tools(), true) && !mcp_can_write($ctx)) continue;
+		if ($t['name'] === 'get_file' && !mcp_file_cfg('enabled', true)) continue;
+		if (($t['name'] === 'put_file' || $t['name'] === 'remove_file') && !mcp_upload_on()) continue;
 		$out[] = $t;
 	}
 	if (mcp_can_dev($ctx)) foreach (mcp_dev_tool_defs() as $t) $out[] = $t;
@@ -214,6 +245,38 @@ function mcp_tool_run($name, $args, $ctx, &$audit) {
 					$r['subrecords'][$i]['error'] = $e->getMessage();
 				}
 			}
+			return array('data' => $r);
+		case 'get_file':
+			if (!mcp_file_cfg('enabled', true)) throw new McpToolError('La lectura de ficheros por MCP está desactivada en este RAD.');
+			$f = mcp_worker_job($ctx, 'file', $mod['idmod'], array('key' => mcp_arg($args, 'key', 'key', true),
+				'field' => mcp_arg($args, 'field', 'string', true), 'file' => isset($args['file']) && (is_int($args['file']) || is_string($args['file'])) ? $args['file'] : null));
+			$audit['message'] = mb_substr($f['field'].': '.$f['name'], 0, 200, 'UTF-8');
+			$o = mcp_arg($args, 'offset', 'int', false, 0);
+			$pg = mcp_arg($args, 'pages', 'string', false, '');
+			if (!preg_match('/^[0-9,\- ]{0,40}$/', $pg)) throw new McpToolError('pages no válido: usa por ejemplo "2", "1-3" o "1,4".');
+			return mcp_file_result($f, array('offset' => $o, 'pages' => $pg));
+		case 'put_file':
+			if (!mcp_upload_on()) throw new McpToolError('La subida de ficheros por MCP está desactivada en este RAD.');
+			$fld = mcp_arg($args, 'field', 'string', true);
+			$nm = mcp_file_upload_name(isset($args['name']) ? $args['name'] : null);
+			$mode = mcp_arg($args, 'mode', 'string', false, 'add');
+			if ($mode !== 'add' && $mode !== 'replace') throw new McpToolError('mode tiene que ser add o replace.');
+			$key = mcp_arg($args, 'key', 'key', true);
+			list($tmp, $size, $src) = mcp_file_upload_tmp($args);
+			try {
+				$r = mcp_worker_job($ctx, 'putfile', $mod['idmod'], array('key' => $key, 'field' => $fld, 'name' => $nm, 'mode' => $mode, 'tmp' => $tmp));
+			} finally { @unlink($tmp); }
+			$audit['message'] = mb_substr($fld.': +'.$r['file_name'].' ('.$src.', '.$size.' B'.($mode === 'replace' ? ', replace' : '').')', 0, 200, 'UTF-8');
+			$r['size'] = $size;
+			unset($r['record']);
+			return array('data' => $r);
+		case 'remove_file':
+			if (!mcp_upload_on()) throw new McpToolError('La subida de ficheros por MCP está desactivada en este RAD.');
+			$fld = mcp_arg($args, 'field', 'string', true);
+			$r = mcp_worker_job($ctx, 'rmfile', $mod['idmod'], array('key' => mcp_arg($args, 'key', 'key', true), 'field' => $fld,
+				'file' => isset($args['file']) && (is_int($args['file']) || is_string($args['file'])) ? $args['file'] : null));
+			$audit['message'] = mb_substr($fld.': -'.$r['file_name'], 0, 200, 'UTF-8');
+			unset($r['record']);
 			return array('data' => $r);
 		case 'create_record':
 			return array('data' => mcp_worker_job($ctx, 'create', $mod['idmod'], array('values' => mcp_arg($args, 'values', 'object', true))));

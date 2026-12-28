@@ -21,7 +21,11 @@ require __DIR__.'/lib/protocol.php';
 $__mcp_method = isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : 'GET';
 $__mcp_headers = mcp_request_headers();
 $__mcp_server = $_SERVER;
-$__mcp_body = $__mcp_method === 'POST' ? (string)file_get_contents('php://input', false, null, 0, 1048576) : '';
+// put_file con base64 necesita peticiones mayores que 1 MB: el tope sale de files.upload_max_bytes.
+$__mcp_fc = (array)mcp_cfg('files');
+$__mcp_max = 1048576;
+if (!empty($__mcp_fc['enabled']) && !empty($__mcp_fc['upload'])) $__mcp_max = max($__mcp_max, (int)ceil((int)$__mcp_fc['upload_max_bytes'] * 4 / 3) + 262144);
+$__mcp_body = $__mcp_method === 'POST' ? (string)file_get_contents('php://input', false, null, 0, $__mcp_max) : '';
 
 $__mcp_cors = array('Access-Control-Allow-Origin: *',
 	'Access-Control-Allow-Headers: Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID',

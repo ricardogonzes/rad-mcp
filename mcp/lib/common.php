@@ -6,7 +6,7 @@
  */
 if (!defined('MCP_RAD')) { http_response_code(404); exit; }
 
-define('MCP_VERSION', '1.2.2');
+define('MCP_VERSION', '1.3.0');
 define('MCP_DIR', dirname(__DIR__));                 // .../modules/mcp
 define('MCP_DOCROOT', dirname(dirname(MCP_DIR)));    // docroot de RAD
 define('MCP_MODDIR', basename(MCP_DIR));             // "mcp"
@@ -19,7 +19,7 @@ function mcp_cfg($key = null, $default = null) {
 			$loc = include MCP_DIR.'/config.mcp.local.php';
 			if (is_array($loc)) {
 				foreach ($loc as $k => $v) {
-					if ($k === 'rate' && is_array($v)) $cfg['rate'] = array_merge($cfg['rate'], $v);
+					if (($k === 'rate' || $k === 'files') && is_array($v)) $cfg[$k] = array_merge($cfg[$k], $v);
 					else $cfg[$k] = $v;
 				}
 			}

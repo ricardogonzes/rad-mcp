@@ -60,7 +60,7 @@ function mcpw_shutdown() {
 	while (ob_get_level() > 0) $out = ob_get_clean().$out;
 	if (!$S['verified']) { mcpw_emit(array('ok' => false, 'error' => 'forbidden')); return; }
 	$msgs = mcpw_extract_messages($out);
-	if (!$S['done'] && in_array($S['action'], array('create', 'update', 'delete'), true)) {
+	if (!$S['done'] && in_array($S['action'], array('create', 'update', 'delete', 'putfile', 'rmfile'), true)) {
 		mcpw_collect_write($msgs, true);
 	}
 	$fatal = error_get_last();
@@ -160,7 +160,7 @@ function mcpw_after_boot() {
 	$S['job'] = $job;
 	$S['action'] = isset($job['action']) ? (string)$job['action'] : '';
 	$S['args'] = isset($job['args']) && is_array($job['args']) ? $job['args'] : array();
-	$valid = array('ping', 'menu', 'describe', 'list_values', 'search', 'export', 'get', 'create', 'update', 'delete', 'view');
+	$valid = array('ping', 'menu', 'describe', 'list_values', 'search', 'export', 'get', 'file', 'putfile', 'rmfile', 'create', 'update', 'delete', 'view');
 	$valid = array_merge($valid, mcpw_dev_actions());
 	if (!in_array($S['action'], $valid, true)) mcpw_fail('Acción no válida.');
 	if ($S['action'] === 'ping') mcpw_finish(array('pong' => true, 'user' => base64_decode(getSessionVar('SESSION_user')),
@@ -186,7 +186,7 @@ function mcpw_after_boot() {
 
 	// 6. Parámetros de control (los únicos que existen antes de RAD_common).
 	$func = array('describe' => 'browse', 'list_values' => 'browse', 'search' => 'search', 'export' => 'search',
-		'get' => 'detail', 'create' => 'insert', 'update' => 'update', 'delete' => 'delete', 'view' => '');
+		'get' => 'detail', 'file' => 'detail', 'putfile' => 'update', 'rmfile' => 'update', 'create' => 'insert', 'update' => 'update', 'delete' => 'delete', 'view' => '');
 	$params = array('V_dir' => $dir, 'V_mod' => $file, 'V_idmod' => (string)$S['mod']['idmod'],
 		'name' => $dir, 'file' => $file, 'idmod' => (string)$S['mod']['idmod']);
 	if ($S['action'] !== 'view') $params['func'] = $func[$S['action']];
@@ -199,7 +199,7 @@ function mcpw_after_boot() {
 		$params['V_roi'] = $lk['field']."='".$lk['value']."'";
 		$S['link'] = $lk['field'];
 	}
-	mcpw_inject($params, in_array($S['action'], array('create', 'update', 'delete'), true));
+	mcpw_inject($params, in_array($S['action'], array('create', 'update', 'delete', 'putfile', 'rmfile'), true));
 	if ($crud) set_include_path(MCP_DIR.'/overlay'.PATH_SEPARATOR.'.'.PATH_SEPARATOR.get_include_path());
 }
 
@@ -391,6 +391,7 @@ function mcpw_format_row($row, $names) {
 		if (!isset($fields[$n])) continue;
 		$v = array_key_exists($n, $row) ? $row[$n] : null;
 		$out[$n] = $v;
+		if (mcpw_is_filefield($fields[$n]) && (string)$v !== '') { $out[$n.'__files'] = mcpw_file_names($v); continue; }
 		$d = mcpw_display($fields[$n], $v);
 		if ($d !== null) $out[$n.'__label'] = $d;
 	}
@@ -578,15 +579,15 @@ function mcpw_hook($stage) {
 		case 'after_sql': return mcpw_after_sql();
 		case 'after_rows': mcpw_after_rows(); return false;
 		case 'before_delete': if ($S['action'] === 'delete') mcpw_before_write(); return false;
-		case 'before_update': if ($S['action'] === 'update') mcpw_before_write(); return false;
+		case 'before_update': if (mcpw_is_update($S['action'])) mcpw_before_write(); return false;
 		case 'before_insert': return false;
 		case 'theme': return false;   // normalRAD.php real (RAD 3: antes de RAD_sql)
 		case 'after_delete': if ($S['action'] === 'delete') mcpw_collect_write(array(), false); return false;
-		case 'after_update': if ($S['action'] === 'update') mcpw_collect_write(array(), false); return false;
+		case 'after_update': if (mcpw_is_update($S['action'])) mcpw_collect_write(array(), false); return false;
 		case 'after_insert': if ($S['action'] === 'create') mcpw_collect_write(array(), false); return false;
 		case 'render':
 		default:
-			if (in_array($S['action'], array('create', 'update', 'delete'), true)) mcpw_collect_write(array(), false);
+			if (in_array($S['action'], array('create', 'update', 'delete', 'putfile', 'rmfile'), true)) mcpw_collect_write(array(), false);
 			mcpw_fail('El módulo no siguió el flujo esperado del motor CRUD de RAD.');
 	}
 	return false;
@@ -611,8 +612,9 @@ function mcpw_after_common() {
 		$GLOBALS['func'] = 'search';
 		return;
 	}
-	if ($a === 'get') {
+	if ($a === 'get' || $a === 'file') {
 		if (!$menu['detail'] && !$menu['edit'] && !$menu['browse'] && !$menu['print']) mcpw_fail('Este usuario no puede ver fichas de este módulo.');
+		if ($a === 'file') mcpw_file_check_field($fields, $args);
 		mcpw_set_key(isset($args['key']) ? $args['key'] : null);
 		$GLOBALS['func'] = 'detail';
 		return;
@@ -654,6 +656,15 @@ function mcpw_after_common() {
 			mcpw_check_value($k, $v);
 			mcpw_check_option($fields[$k], $v);
 		}
+		mcpw_set_key(isset($args['key']) ? $args['key'] : null, true);
+		$GLOBALS['func'] = 'update';
+		return;
+	}
+	if ($a === 'putfile' || $a === 'rmfile') {
+		if (!$menu['edit']) mcpw_fail('Este usuario no puede modificar registros en este módulo.');
+		mcpw_file_check_field($fields, $args);
+		$f = $fields[(string)$args['field']];
+		if ($f->readonly || $f->noedit || $f->noupdate || mcpw_ro_cfg($f)) mcpw_fail('El campo '.$f->name.' no se puede modificar.');
 		mcpw_set_key(isset($args['key']) ? $args['key'] : null, true);
 		$GLOBALS['func'] = 'update';
 		return;
@@ -770,7 +781,7 @@ function mcpw_after_sql() {
 		$S['found'] = $found; $S['offset'] = $offset; $S['limit'] = $limit;
 		return true;
 	}
-	if ($a === 'get') {
+	if ($a === 'get' || $a === 'file') {
 		$row = mcpw_read_record(true);
 		if (!$row) mcpw_fail('Registro no encontrado o no visible para este usuario.');
 		$S['rows'] = array($row);
@@ -783,6 +794,7 @@ function mcpw_after_sql() {
 function mcpw_after_rows() {
 	$S =& mcpw_state();
 	$fields = mcpw_fields();
+	if ($S['action'] === 'file') mcpw_finish(mcpw_file_pick($fields, $S['rows'][0], $S['args']));
 	if ($S['action'] === 'get') {
 		$row = $S['rows'][0];
 		$names = array();
@@ -856,7 +868,7 @@ function mcpw_describe($fields, $menu) {
 		if (mcpw_is_dblist($f)) $d['options_from'] = 'list_values';
 		if (preg_match('/date|time/', $f->dtype)) $d['format'] = strpos($f->dtype, 'time') !== false && strpos($f->dtype, 'date') !== false
 			? 'AAAA-MM-DD HH:MM:SS' : (strpos($f->dtype, 'date') !== false ? 'AAAA-MM-DD' : 'HH:MM:SS');
-		if (mcpw_is_filefield($f)) $d['note'] = 'Fichero: solo lectura por MCP';
+		if (mcpw_is_filefield($f)) $d['note'] = 'Fichero: se lee con get_file y se sube o quita con put_file/remove_file';
 		$out[] = $d;
 	}
 	$subs = array();
@@ -930,15 +942,22 @@ function mcpw_before_write() {
 	$row = mcpw_read_record(true);
 	if (!$row) mcpw_fail('Registro no encontrado o no visible para este usuario.');
 	$S['before'] = $row;
-	if ($S['action'] === 'update') {
-		$vals = $S['args']['values'];
+	if (mcpw_is_update($S['action'])) {
+		$vals = $S['action'] === 'update' ? $S['args']['values'] : array();
+		$filevals = $S['action'] === 'update' ? array() : mcpw_file_prepare_write($row, $S['args']);
 		// Como el formulario de edición de RAD: se reenvían TODAS las columnas con su
 		// valor actual salvo las que se cambian. Así RAD_update no vacía campos que la
 		// web conserva (noedit, readonly_fields...) ni re-cifra las claves md5/crypt/base64
 		// (RAD_update las cifra si el valor enviado difiere del de la base de datos).
 		foreach (mcpw_fields() as $n => $f) {
 			if (!mcpw_is_column($f) || $f->name === '' || $f->dtype === 'auto_increment' || $f->type === 'auto_increment') continue;
-			if (mcpw_is_filefield($f)) { mcpw_inject(array('V_ACT_V0_'.$n => 'leave'), true); continue; }
+			if (mcpw_is_filefield($f)) {
+				// "Dejar" el contenido: RAD escribe en el campo lo que llega en V_A_V0_<campo>, que en la web es el valor
+				// actual (campo oculto del formulario). Sin él, un cambio de cualquier otro campo vaciaba los ficheros.
+				$cur = array_key_exists($n, $filevals) ? $filevals[$n] : (array_key_exists($n, $row) && $row[$n] !== null ? (string)$row[$n] : '');
+				mcpw_inject(array('V_ACT_V0_'.$n => 'leave', 'V_A_V0_'.$n => $cur, 'V0_'.$n => $cur), true);
+				continue;
+			}
 			if (mcpw_can_update($f) && array_key_exists($n, $vals)) { mcpw_set_form_value($f, $vals[$n]); continue; }
 			if (!array_key_exists($n, $row)) continue;
 			if (mcpw_is_secret($f) || mcpw_hidden($f)) {
@@ -967,13 +986,17 @@ function mcpw_collect_write($msgs, $from_shutdown) {
 		$still = mcpw_read_record(false);
 		if ($still) { $S['ok'] = false; $S['error'] = $msg('RAD no borró el registro.'); }
 		else { $S['ok'] = true; $S['result'] = array('deleted' => true, 'key' => $S['keys']); }
-	} elseif ($a === 'update') {
+	} elseif (mcpw_is_update($a)) {
 		$okc = defined('_DEF_NLSRecordUpdated') ? _DEF_NLSRecordUpdated : '_DEF_NLSRecordUpdated';
 		if (strpos($err, $okc) !== false && $GLOBALS['func'] !== 'error') {
 			$S['ok'] = true;
 			$r = $S['keys'] ? mcpw_read_record(false) : null;
 			$S['result'] = array('updated' => true, 'key' => $S['keys'], 'record' => $r ? mcpw_visible_record($r) : null);
-		} else { $S['ok'] = false; $S['error'] = $msg('RAD no confirmó la modificación.'); }
+			if ($a !== 'update') $S['result'] = array_merge($S['result'], mcpw_file_after_write($r));
+		} else {
+			$S['ok'] = false; $S['error'] = $msg('RAD no confirmó la modificación.');
+			if (!empty($S['put_written']) && is_file($S['put_written'])) @unlink($S['put_written']);   // el registro no cambió: fuera el fichero
+		}
 	} elseif ($a === 'create') {
 		$okc = defined('_DEF_NLSRecordInserted') ? _DEF_NLSRecordInserted : '_DEF_NLSRecordInserted';
 		if (strpos($err, $okc) !== false && $GLOBALS['func'] !== 'error') {
@@ -1000,4 +1023,143 @@ function mcpw_visible_record($row) {
 	$names = array();
 	foreach (mcpw_fields() as $n => $f) if (mcpw_visible($f)) $names[] = $n;
 	return mcpw_format_row($row, $names);
+}
+
+/* ------------------------------------------------------------- ficheros */
+
+/* Entradas de un campo file/image: una ruta por línea, relativa a files/<bd>/. */
+function mcpw_file_entries($v) {
+	$out = array();
+	foreach (preg_split('/[\r\n]+/', (string)$v) as $e) { $e = trim($e); if ($e !== '') $out[] = $e; }
+	return $out;
+}
+
+/* Nombre original: RAD guarda "AAAA-M/D-H-M-S.usuario.nombre" (o "AAAA-M-D-H-M-S.nombre" en versiones viejas). */
+function mcpw_file_display($e) {
+	$b = basename($e);
+	if (preg_match('#^\d{4}-\d{1,2}/\d{1,2}-\d{1,2}-\d{1,2}-\d{1,2}\.[^./]*\.(.+)$#', $e, $m)) return $m[1];
+	if (preg_match('#^\d{4}-\d{1,2}-\d{1,2}-\d{1,2}-\d{1,2}-\d{1,2}\.(.+)$#', $b, $m)) return $m[1];
+	return $b;
+}
+
+function mcpw_file_names($v) {
+	$out = array();
+	foreach (mcpw_file_entries($v) as $i => $e) $out[] = array('file' => $i + 1, 'name' => mcpw_file_display($e));
+	return $out;
+}
+
+/* Antes de leer el registro: el campo tiene que ser un fichero visible en la ficha. */
+function mcpw_file_check_field($fields, $args) {
+	$n = isset($args['field']) ? (string)$args['field'] : '';
+	if ($n === '' || !isset($fields[$n])) mcpw_fail('Campo desconocido: '.$n.'.');
+	$f = $fields[$n];
+	if (!mcpw_is_filefield($f)) mcpw_fail('El campo '.$n.' no es un fichero.');
+	if (!mcpw_visible($f) || mcp_field_blocked(mcpw_table(), $n) || mcpw_is_secret($f)) mcpw_fail('Campo no disponible por MCP.');
+}
+
+/* Elige el fichero del registro (nunca una ruta del cliente) y comprueba que está dentro de files/<bd>/. */
+function mcpw_file_pick($fields, $row, $args) {
+	$n = (string)$args['field'];
+	$entries = mcpw_file_entries(isset($row[$n]) ? $row[$n] : '');
+	if (!$entries) mcpw_fail('El campo '.$n.' no tiene ningún fichero en este registro.');
+	$want = isset($args['file']) ? $args['file'] : null;
+	$idx = null;
+	if ($want === null || $want === '') {
+		if (count($entries) > 1) mcpw_fail('El campo tiene '.count($entries).' ficheros: indica cuál con file (1 a '.count($entries).').');
+		$idx = 0;
+	} elseif (is_int($want) || ctype_digit((string)$want)) {
+		$idx = (int)$want - 1;
+		if ($idx < 0 || $idx >= count($entries)) mcpw_fail('No existe el fichero '.$want.' (hay '.count($entries).').');
+	} else {
+		foreach ($entries as $i => $e) if ($e === (string)$want || mcpw_file_display($e) === (string)$want) { $idx = $i; break; }
+		if ($idx === null) mcpw_fail('No hay ningún fichero con ese nombre en el campo.');
+	}
+	$e = $entries[$idx];
+	$dbs = array();
+	if (!empty($GLOBALS['dbname'])) $dbs[] = (string)$GLOBALS['dbname'];
+	if (defined('_DEF_dbname')) $dbs[] = (string)_DEF_dbname;
+	if (defined('_DEF_dbnameold')) $dbs[] = (string)_DEF_dbnameold;
+	$path = null;
+	foreach (array_unique($dbs) as $db) {
+		if ($db === '' || !preg_match('/^[A-Za-z0-9_.-]+$/', $db) || $db[0] === '.') continue;
+		$base = realpath(MCP_DOCROOT.'/files/'.$db);
+		if ($base === false) continue;
+		$p = realpath($base.'/'.$e);
+		if ($p !== false && strpos($p, $base.DIRECTORY_SEPARATOR) === 0 && is_file($p) && is_readable($p)) { $path = $p; break; }
+	}
+	if ($path === null) mcpw_fail('El fichero no está en el servidor.');
+	return array('path' => $path, 'name' => mcpw_file_display($e), 'stored' => $e, 'size' => filesize($path),
+		'field' => $n, 'file' => $idx + 1, 'files' => count($entries), 'image_field' => (bool)preg_match('/^(image|img|imagen|foto)/i', $fields[$n]->dtype));
+}
+
+function mcpw_is_update($a) { return $a === 'update' || $a === 'putfile' || $a === 'rmfile'; }
+
+/* Nombre seguro para guardar en files/ (Apache lo sirve tal cual en algunas instalaciones): como RAD_nameSecure
+ * de RAD 3, también en RAD 2, cuya versión solo cubría .php/.pl/.inc. */
+function mcpw_file_safe_name($n) {
+	$n = trim(str_replace(array('/', '\\', "\0"), '', (string)$n));
+	$n = preg_replace('/[\x00-\x1f\x7f]+/', '', $n);
+	$n = preg_replace('/\s+/', '_', $n);
+	if ($n === '' || $n === '.' || $n === '..') mcpw_fail('Nombre de fichero no válido.');
+	$ext = strtolower(pathinfo($n, PATHINFO_EXTENSION));
+	if ($ext !== 'txt' && (preg_match('/^(ph.*|pl|inc|cgi|py|sh|bash|asp|aspx|jsp|htm|html|xhtml|shtml|svg|svgz|js|mjs|htaccess|htpasswd|ini|phar|exe|bat|cmd|com|scr|vbs|jar)$/', $ext)
+		|| $n[0] === '.' || preg_match('/\.(php\d*|phtml|phar|pht|cgi|pl|py|sh|html?|svg)\./i', $n))) $n .= '.txt';
+	return function_exists('RAD_nameSecure') ? RAD_nameSecure($n) : $n;
+}
+
+/* Antes del UPDATE de put_file/remove_file: escribe el fichero nuevo como RAD (RAD_nameDownload: files/<bd>/AAAA-M/D-H-M-S.usuario.nombre)
+ * y devuelve el valor nuevo del campo; RAD lo guarda con su UPDATE (hooks, log). */
+function mcpw_file_prepare_write($row, $args) {
+	$S =& mcpw_state();
+	$n = (string)$args['field'];
+	$f = mcpw_fields()[$n];
+	$entries = mcpw_file_entries(isset($row[$n]) ? $row[$n] : '');
+	$S['unlink_after'] = array();
+	if ($S['action'] === 'rmfile') {
+		if (!$entries) mcpw_fail('El campo '.$n.' no tiene ficheros.');
+		$want = isset($args['file']) ? $args['file'] : null;
+		$idx = null;
+		if ($want === null || $want === '') { if (count($entries) > 1) mcpw_fail('El campo tiene '.count($entries).' ficheros: indica cuál con file.'); $idx = 0; }
+		elseif (is_int($want) || ctype_digit((string)$want)) $idx = (int)$want - 1;
+		else foreach ($entries as $i => $e) if ($e === (string)$want || mcpw_file_display($e) === (string)$want) { $idx = $i; break; }
+		if ($idx === null || !isset($entries[$idx])) mcpw_fail('No existe ese fichero en el campo.');
+		$S['unlink_after'][] = $entries[$idx];
+		$S['file_name'] = mcpw_file_display($entries[$idx]);
+		unset($entries[$idx]);
+		return array($n => implode("\n", array_values($entries)));
+	}
+	$tmp = isset($args['tmp']) ? (string)$args['tmp'] : '';
+	$rt = realpath($tmp); $td = realpath(sys_get_temp_dir());
+	if ($rt === false || $td === false || dirname($rt) !== $td || strncmp(basename($rt), 'radmcp-up-', 10) !== 0 || !is_file($rt)) mcpw_fail('Fichero temporal no válido.');
+	if (preg_match('/^(image|img|imagen|foto)/i', $f->dtype)) {
+		$info = @getimagesize($rt);
+		if (!$info || !in_array($info[2], array(IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP), true)) mcpw_fail('El campo '.$n.' es de imagen: el fichero tiene que ser JPEG, PNG, GIF o WebP.');
+	}
+	$name = mcpw_file_safe_name(isset($args['name']) ? $args['name'] : '');
+	$GLOBALS['RAD_filenameIduser'] = isset($GLOBALS['RAD_filenameIduser']) ? $GLOBALS['RAD_filenameIduser'] : '';
+	list($dest, $stored) = RAD_nameDownload($name);
+	// Dos ficheros en el mismo segundo con el mismo nombre: que no se pisen.
+	for ($i = 2; file_exists($dest) && $i < 50; $i++) { list($dest, $stored) = RAD_nameDownload(pathinfo($name, PATHINFO_FILENAME).'-'.$i.(pathinfo($name, PATHINFO_EXTENSION) !== '' ? '.'.pathinfo($name, PATHINFO_EXTENSION) : '')); }
+	$base = realpath(MCP_DOCROOT.'/files');
+	$dd = realpath(dirname($dest));
+	if ($base === false || $dd === false || strpos($dd.DIRECTORY_SEPARATOR, $base.DIRECTORY_SEPARATOR) !== 0 || file_exists($dest)) mcpw_fail('No se puede guardar el fichero en files/.');
+	if (!@copy($rt, $dest)) mcpw_fail('No se ha podido escribir el fichero en el servidor (permisos de files/).');
+	@chmod($dest, 0644);
+	$S['put_written'] = realpath($dest) ?: $dest;   // absoluta: el borrado si falla puede ir en la función de cierre
+	$S['file_name'] = mcpw_file_display($stored);
+	if (!empty($args['mode']) && $args['mode'] === 'replace') { $S['unlink_after'] = $entries; $entries = array(); }
+	$entries[] = $stored;
+	return array($n => implode("\n", $entries));
+}
+
+/* Tras el UPDATE correcto: los ficheros quitados van a files/deleted/ (RAD_unlink), como en la web. */
+function mcpw_file_after_write($r) {
+	$S =& mcpw_state();
+	// RAD_unlink usa rutas relativas (files/...) y esto puede correr en la función de cierre, donde Apache cambia el directorio.
+	$cwd = getcwd(); @chdir(MCP_DOCROOT);
+	foreach ((array)$S['unlink_after'] as $e) if (function_exists('RAD_unlink') && strpos($e, '..') === false) @RAD_unlink($e);
+	if ($cwd !== false) @chdir($cwd);
+	$n = (string)$S['args']['field'];
+	return array('field' => $n, 'file_name' => isset($S['file_name']) ? $S['file_name'] : '',
+		'files' => mcpw_file_names($r && isset($r[$n]) ? $r[$n] : ''));
 }

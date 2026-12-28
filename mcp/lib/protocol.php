@@ -22,6 +22,7 @@ function mcp_instructions($ctx) {
 		."Para escribir: create_record, update_record (solo los campos que cambian) y delete_record; confirma con la persona antes de borrar o modificar. "
 		."Fechas en formato AAAA-MM-DD [HH:MM:SS]. En listas (plist/plistdb) se guarda el value que devuelve list_values; los campos *__label son el texto visible. "
 		."Los módulos kind=page (informes, gráficos) se leen con view_module."
+		.(mcp_file_cfg('enabled', true) ? " Los ficheros adjuntos (campos *__files de get_record) se leen con get_file".(mcp_upload_on() ? "; put_file los sube (texto que escribas, base64 o una URL https) y remove_file los quita." : ".") : "")
 		.(mcp_can_dev($ctx) ? "\nGenerador (dev_*): dev_schema para ver tablas, perfiles y grupos del menú; dev_create_table/dev_add_columns para crear tablas o añadir columnas; "
 			."dev_generate_module crea un módulo CRUD con phpGenRAD y su entrada de menú; dev_get_module y dev_update_module lo modifican (se guarda la versión anterior, dev_restore_module la recupera); "
 			."dev_update_menu cambia la entrada de menú. Propón el diseño (tabla, campos, listas, menú) y confírmalo con la persona antes de crear o modificar." : '');
@@ -68,6 +69,7 @@ function mcp_handle_message($msg, $ctx, &$audit) {
 			try {
 				$r = mcp_tool_run($name, $args, $ctx, $audit);
 				$audit['outcome'] = 'ok';
+				if (isset($r['content'])) return mcp_rpc_result($id, array('content' => mcp_utf8_deep($r['content']), 'isError' => false));
 				$content = array();
 				if (isset($r['text'])) $content[] = array('type' => 'text', 'text' => mcp_utf8($r['text']));
 				$content[] = array('type' => 'text', 'text' => mcp_json($r['data'], true));

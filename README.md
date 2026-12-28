@@ -32,6 +32,19 @@ Cada usuario gestiona y revoca sus tokens en *Tokens MCP*. El admin ve todos los
 
 - **Consulta:** `whoami`, `list_modules`, `describe_module`, `list_values`, `search` (filtros, orden y paginación),
   `get_record`, `export` (CSV) y `view_module`.
+- **Ficheros adjuntos:** `get_file` lee los ficheros de los campos de tipo fichero o imagen de un registro, con los mismos
+  permisos que ver la ficha:
+  - las imágenes llegan a Claude como imagen (reducidas si son grandes);
+  - Word, Excel, PowerPoint, OpenDocument, CSV y texto llegan como texto;
+  - los PDF llegan como texto y, si están escaneados o se piden páginas concretas, como imágenes de las páginas.
+    Para los PDF el servidor necesita `poppler-utils` (`apt install poppler-utils`).
+
+  `put_file` sube un fichero a esos campos y `remove_file` lo quita, con los mismos permisos que modificar el registro en la
+  web (permiso de escritura `rad.write`). El fichero se guarda como lo haría RAD (`files/<bd>/AAAA-M/…`, extensiones
+  peligrosas con `.txt`) y el registro se actualiza con el UPDATE de RAD (hooks y log). El contenido puede ser texto que
+  escribe Claude, base64 (hasta 10 MB) o una URL `https://` pública, que descarga el servidor (nunca de la red interna).
+
+  Solo se leen ficheros que estén guardados en el registro y dentro de `files/` de RAD. Subir ficheros sigue siendo cosa de la web.
 - **Escritura** (si el token lo permite): `create_record`, `update_record`, `delete_record`, con los hooks y validaciones
   del módulo.
 - **Generador** (`dev_*`): crear tablas, generar y modificar módulos con phpGenRAD, editar el menú y volver a versiones
@@ -67,6 +80,7 @@ Crea `config.mcp.local.php` con solo lo que quieras cambiar. Todas las opciones 
     'token_max_days'   => 30,
     'allowed_profiles' => array('sys', 'edt'),   // vacío = todos; los admin siempre
     'dev_enabled'      => false,                 // desactiva el generador
+    'files'            => array('upload' => false),  // solo lectura de ficheros ('enabled' => false: ni eso)
 );
 ```
 
@@ -77,14 +91,19 @@ Otras opciones:
 
 ## Pruebas
 
-`tests/radmcp_test.py` es una batería de unas 270 comprobaciones (instalación por web y por SQL, usuarios y permisos,
-tokens, protocolo, inyecciones, generador, OAuth, límites, auditoría, desinstalación). `tests/upgrade_test.py` prueba la
+`tests/radmcp_test.py` es una batería de unas 350 comprobaciones (instalación por web y por SQL, usuarios y permisos,
+tokens, protocolo, inyecciones, generador, ficheros adjuntos, OAuth, límites, auditoría, desinstalación). `tests/upgrade_test.py` prueba la
 actualización desde la versión anterior. **Ejecútalas solo contra una instalación de RAD de pruebas**: crean y borran
 usuarios, tablas y módulos. `tests/e2e_public.py` prueba una instalación por su URL pública (proxy, TLS); sin `--write`
 solo lee, y sirve también para producción. Las instrucciones están al principio de cada script.
 
 ## Cambios
 
+- **1.3.0**
+  - Nueva herramienta `get_file`: Claude puede leer los ficheros adjuntos de los registros (imágenes, PDF, Office, texto).
+    `get_record` lista los ficheros de cada campo en `<campo>__files`.
+  - Nuevas herramientas `put_file` y `remove_file` para subir y quitar ficheros adjuntos.
+  - Arreglado: `update_record` vaciaba los campos de fichero del registro al cambiar otro campo.
 - **1.2.2**
   - Doble factor (2FA) de RAD 3: los códigos (`usuarios.mailcode`, `usuarios.secretcode`) no se leen nunca, y activar o
     quitar el 2FA (`usuarios.dobleaut`) o cambiar el correo al que llega el código (`usuarios.email`) solo se hace por la web.
