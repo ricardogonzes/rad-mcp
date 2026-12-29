@@ -695,6 +695,57 @@ def main():
         ok, d, t = M.tool(dv, 'dev_restore_module', {'module': D + '/' + ti, 'version': back}); ck('deshacer la restauración', ok, t[:150])
         ok2, d2, t2 = M.tool(T['usr_rw'], 'describe_module', {'module': D + '/' + ti})
         ck('vuelve el teléfono', ok2 and 'telefono' in [f['name'] for f in d2['fields']])
+    # widgets de búsqueda: popupdb y sus variantes con botón y caja (phpGenRAD los ofrece todos)
+    modfile = os.path.join(O.docroot, 'modules', D, ti + '.php')
+    for w in ('bpopupdb', 'fpopupdb', 'fbpopupdb', 'popupdb'):
+        ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + ti, 'fields': {'idCat': {'widget': w}}})
+        fd = {f['name']: f for f in d['definition']['fields']} if ok else {}
+        src = open(modfile, encoding='latin1').read()
+        ck('widget %s: se genera y conserva tabla:clave:literal' % w, ok and d.get('check', {}).get('ok') and fd.get('idCat', {}).get('widget') == w
+           and fd['idCat'].get('extra') == tc + ':idCat:nombre' and re.search(r'(dtype"\s*=>\s*"|->dtype=")%s"' % w, src), (t[:200], fd.get('idCat')))
+    ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + ti, 'fields': {'idCat': {'widget': 'fbpopupdb', 'list': {'table': tc, 'key': 'idCat', 'label': 'nombre'}}}})
+    ck('fbpopupdb con list', ok and d.get('check', {}).get('ok'), t[:150])
+    ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + ti, 'fields': {'titulo': {'help': 'Nombre del artículo'}}})
+    ck('otro cambio en el mismo módulo con fbpopupdb', ok and d.get('check', {}).get('ok'), t[:150])
+    ok, d, t = M.tool(dv, 'dev_get_module', {'module': D + '/' + ti}); fd = {f['name']: f for f in d['fields']} if ok else {}
+    ck('dev_get_module devuelve widget fbpopupdb', fd.get('idCat', {}).get('widget') == 'fbpopupdb', fd.get('idCat'))
+    ok, d, t = M.tool(T['usr_rw'], 'get_record', {'module': D + '/' + ti, 'key': iid})
+    ck('get_record con fbpopupdb (etiqueta de la otra tabla)', ok and d['record'].get('idCat__label') == 'Ferretería «ñ»', t[:200])
+    ok, d, t = M.tool(T['usr_rw'], 'search', {'module': D + '/' + ti, 'filters': [{'field': 'idCat', 'op': '=', 'value': cid}]}); ck('search por el campo fbpopupdb', ok and d['rows'], t[:150])
+    ok, d, t = M.tool(T['usr_rw'], 'list_values', {'module': D + '/' + ti, 'field': 'idCat'}); ck('list_values del campo fbpopupdb', ok and any(str(v.get('value')) == str(cid) for v in d.get('values', [])), t[:150])
+    ok, d, t = M.tool(T['usr_rw'], 'create_record', {'module': D + '/' + ti, 'values': {'idCat': cid, 'titulo': 'Con búsqueda'}})
+    ck('create_record con fbpopupdb', ok and d['record'].get('idCat__label') == 'Ferretería «ñ»', t[:200])
+    nid = ok and d['key'].get('idItem')
+    st, hd, b = W['t_usr'].get('V_dir=%s&V_mod=%s&func=edit&par0=%s' % (D, ti, iid))
+    ck('web: edición con fbpopupdb sin errores', st == 200 and 'Fatal error' not in b and 'search_js' in b, (st, 'search_js' in b))
+    # la URL la monta el JS de RAD (RAD_dosel_V0_<campo>): search_js del propio módulo con el texto en vlit
+    q = 'V_prevfunc=edit&func=search_js&searchfield=V0_idCat&searchval=&param=&headeroff=x&footeroff=x&V_dir=%s&V_mod=%s&vlit=' % (D, ti)
+    st, hd, b = W['t_usr'].get(q + urllib.parse.quote('Ferret'.encode('latin1'))); st0, hd0, b0 = W['t_usr'].get(q + 'zzzz')
+    ck('web: la búsqueda con texto (search_js&vlit) encuentra la categoría', st == 200 and 'Fatal error' not in b and '>Ferreter' in b and '>Ferreter' not in b0, (st, st0, len(b), len(b0)))
+    if nid: sql('DELETE FROM %s WHERE idItem=%s' % (ti, nid))
+    # módulos antiguos de RAD 2: TYPE function con un widget de búsqueda (EXTRA = tabla:clave:literal, no un fichero)
+    prj = os.path.join(O.docroot, 'modules', D, ti + '.prj.php')
+    def set_type(src, to, frm):
+        if '"idCat",array(' in src:   # RAD 3: RAD_campo(...,"idCat",array(...))
+            return re.sub(r'("idCat",array\([^\n]*?"type"=>")%s"' % frm, r'\g<1>%s"' % to, src)
+        return re.sub(r'(\$findex\["idCat"\][^\n]*?->type=")%s"' % frm, r'\g<1>%s"' % to, src)
+    def set_type_prj(src, to, frm):
+        parts = src.split('$idx++')
+        return '$idx++'.join(re.sub(r'(\$TYPE\[\$idx\] = ")%s"' % frm, r'\g<1>%s"' % to, x) if re.search(r'\$NAME\[\$idx\] = "idCat"', x) else x for x in parts)
+    if '"idCat",array(' in open(modfile, encoding='latin1').read():   # solo RAD 3 (módulos de RAD 2 convertidos, p. ej. EVENTOS_eventos)
+        orig = open(modfile, encoding='latin1').read(); mod2 = set_type(orig, 'function', 'num')
+        open(modfile, 'w', encoding='latin1').write(mod2)
+        if os.path.exists(prj):
+            porig = open(prj, encoding='latin1').read(); open(prj, 'w', encoding='latin1').write(set_type_prj(porig, 'function', 'num'))
+        time.sleep(3.2)
+        ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + ti, 'fields': {'titulo': {'help': 'Nombre'}}})
+        ck('TYPE function + fbpopupdb (módulo antiguo): el generador ya no lo rechaza', mod2 != orig and ok and d.get('check', {}).get('ok') and 'función' not in t, t[:200])
+        src = open(modfile, encoding='latin1').read()
+        open(modfile, 'w', encoding='latin1').write(set_type(src, 'num', 'function'))
+        if os.path.exists(prj): open(prj, 'w', encoding='latin1').write(set_type_prj(open(prj, encoding='latin1').read(), 'num', 'function'))
+        time.sleep(3.2)
+    ok, d, t = M.tool(dv, 'dev_update_module', {'module': D + '/' + ti, 'fields': {'idCat': {'widget': 'plistdb'}, 'titulo': {'help': ''}}})
+    ck('vuelta a plistdb', ok and d.get('check', {}).get('ok') and "->type=\"function\"" not in open(modfile, encoding='latin1').read() and '"type"=>"function","dtype"=>"plistdb"' not in open(modfile, encoding='latin1').read(), t[:150])
     # menú y prfnodelete
     mi = sql("SELECT idmodulo FROM modulos WHERE directorio='%s' AND fichero='%s'" % (D, ti))[0][0]
     ok, d, t = M.tool(dv, 'dev_update_menu', {'module': D + '/' + ti, 'label': 'Artículos ñ', 'parameters': 'RAD_prfnodelete=usr'})

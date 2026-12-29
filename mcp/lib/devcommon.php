@@ -170,3 +170,8 @@ function mcp_dev_build_ddl($op, $table, $columns, $esc) {
 	foreach ($defs as $d) $adds[] = 'ADD COLUMN '.$d;
 	return array('error' => '', 'sql' => 'ALTER TABLE `'.$table.'` '.implode(', ', $adds));
 }
+
+/* Widgets que buscan en otra tabla (EXTRA = tabla:clave:literal[:filtro::orden]). Los usan dev.php y el generador de RAD 3. */
+function mcp_dev_dblist_widgets() {
+	return array('plistdb', 'plistdbm', 'rlistdb', 'popupdb', 'bpopupdb', 'fpopupdb', 'fbpopupdb', 'checkboxdbm');
+}

@@ -91,7 +91,7 @@ Otras opciones:
 
 ## Pruebas
 
-`tests/radmcp_test.py` es una batería de unas 350 comprobaciones (instalación por web y por SQL, usuarios y permisos,
+`tests/radmcp_test.py` es una batería de unas 365 comprobaciones (instalación por web y por SQL, usuarios y permisos,
 tokens, protocolo, inyecciones, generador, ficheros adjuntos, OAuth, límites, auditoría, desinstalación). `tests/upgrade_test.py` prueba la
 actualización desde la versión anterior. **Ejecútalas solo contra una instalación de RAD de pruebas**: crean y borran
 usuarios, tablas y módulos. `tests/e2e_public.py` prueba una instalación por su URL pública (proxy, TLS); sin `--write`
@@ -99,6 +99,10 @@ solo lee, y sirve también para producción. Las instrucciones están al princip
 
 ## Cambios
 
+- **1.3.1**
+  - Generador: admite los widgets de búsqueda con botón o caja de RAD (`bpopupdb`, `fpopupdb`, `fbpopupdb`), con su `list`.
+  - Generador: los módulos antiguos con campos `TYPE=function` y un widget de búsqueda ya no se rechazan (solo los campos
+    con `DTYPE=function` llevan un fichero `.php` en `EXTRA`).
 - **1.3.0**
   - Nueva herramienta `get_file`: Claude puede leer los ficheros adjuntos de los registros (imágenes, PDF, Office, texto).
     `get_record` lista los ficheros de cada campo en `<campo>__files`.

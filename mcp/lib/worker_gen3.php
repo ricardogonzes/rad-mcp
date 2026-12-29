@@ -90,7 +90,7 @@ function mcpw_gen3_to_form($P, $dir, $file) {
 
 /* Listas de BD que propone el generador (claves ajenas) hacia tablas que el MCP no deja usar: fuera. */
 function mcpw_gen3_sanitize_new(&$C) {
-	if (!in_array($C['DTYPE'], array('plistdb', 'plistdbm', 'rlistdb', 'popupdb', 'checkboxdbm'), true)) return;
+	if (!in_array($C['DTYPE'], mcp_dev_dblist_widgets(), true)) return;
 	$p = explode(':', (string)$C['EXTRA']);
 	$bad = count($p) < 3 || mcp_dev_table_denied($p[0]);
 	if (!$bad) foreach (explode(',', $p[1].','.$p[2]) as $col) if (mcp_field_blocked($p[0], $col)) $bad = true;
@@ -173,7 +173,9 @@ function mcpw_gen3_check($pairs, $dir, $file, $old) {
 		$name = isset($f['NAME']) ? $f['NAME'] : '';
 		if ($name === '') continue;
 		$dtype = isset($f['DTYPE']) ? $f['DTYPE'] : '';
-		if ($dtype === 'function' || (isset($f['TYPE']) && $f['TYPE'] === 'function')) {
+		// EXTRA solo es un fichero (que RAD incluye) con DTYPE function. Con TYPE function y un widget de búsqueda
+		// (popupdb...) es tabla:clave:literal, como en los módulos antiguos de RAD 2.
+		if ($dtype === 'function') {
 			if (!preg_match('#^([A-Za-z0-9_]+/)?[A-Za-z0-9_]+$#', $name)) return 'nombre de campo función no válido';
 			$ex = isset($f['EXTRA']) ? $f['EXTRA'] : '';
 			if ($ex !== '' && (!preg_match('#^[A-Za-z0-9_][A-Za-z0-9_./-]*\.php$#', $ex) || strpos($ex, '..') !== false)) return 'fichero de campo función no válido';

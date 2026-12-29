@@ -349,7 +349,9 @@ function mcpw_dev_check_pairs($pairs, $dir, $file) {
 		$name = isset($f['NAME']) ? $f['NAME'] : '';
 		if ($name === '') continue;
 		$dtype = isset($f['DTYPE']) ? $f['DTYPE'] : '';
-		if ($dtype === 'function' || (isset($f['TYPE']) && $f['TYPE'] === 'function')) {
+		// EXTRA solo es un fichero (que RAD incluye) con DTYPE function. Con TYPE function y un widget de búsqueda
+		// (popupdb...) es tabla:clave:literal, como en los módulos antiguos de RAD 2.
+		if ($dtype === 'function') {
 			if (!preg_match('#^([A-Za-z0-9_]+/)?[A-Za-z0-9_]+$#', $name)) return 'nombre de campo función no válido';
 			$ex = isset($f['EXTRA']) ? $f['EXTRA'] : '';
 			if ($ex !== '' && (!preg_match('#^[A-Za-z0-9_][A-Za-z0-9_./-]*\.php$#', $ex) || strpos($ex, '..') !== false)) return 'fichero de campo función no válido';

@@ -23,7 +23,8 @@ function mcp_dev_write_tools() {
 
 function mcp_dev_widgets() {
 	return array('stand', 'num', 'text', 'texthtml', 'date', 'datetime', 'time', 'checkbox', 'plist', 'plistm', 'rlist',
-		'plistdb', 'plistdbm', 'rlistdb', 'popupdb', 'checkboxdbm', 'email', 'http', 'file', 'image', 'hidden', 'auto_increment');
+		'plistdb', 'plistdbm', 'rlistdb', 'popupdb', 'bpopupdb', 'fpopupdb', 'fbpopupdb', 'checkboxdbm',
+		'email', 'http', 'file', 'image', 'hidden', 'auto_increment');
 }
 function mcp_dev_field_bases() {
 	return array('FIELDORDER', 'TITLE', 'NAME', 'LENGTH', 'ILENGTH', 'TYPE', 'DTYPE', 'ORDERBY', 'CANBENULL', 'EXTRA', 'OVERLAP', 'SEARCHABLE',
@@ -60,7 +61,7 @@ function mcp_dev_tool_defs() {
 	$field = array('type' => 'object', 'additionalProperties' => false, 'properties' => array_merge(array(
 		'title' => array('type' => 'string'), 'help' => array('type' => 'string'),
 		'tab' => array('type' => 'string', 'description' => 'Solapa (pestaña) en la que sale el campo.'),
-		'widget' => array('type' => 'string', 'enum' => mcp_dev_widgets(), 'description' => 'Tipo de entrada (dtype) de RAD: stand=texto, num, text=área de texto, plist/plistm/rlist=lista fija (options), plistdb/plistdbm/rlistdb/popupdb/checkboxdbm=lista de otra tabla (list), checkbox, date, datetime, email, http, file, image, hidden.'),
+		'widget' => array('type' => 'string', 'enum' => mcp_dev_widgets(), 'description' => 'Tipo de entrada (dtype) de RAD: stand=texto, num, text=área de texto, plist/plistm/rlist=lista fija (options), plistdb/plistdbm/rlistdb/checkboxdbm=lista de otra tabla (list); popupdb=ventana de búsqueda, bpopupdb=texto + botón de búsqueda, fpopupdb=caja para la clave + búsqueda, fbpopupdb=caja + botón + ventana (también con list), checkbox, date, datetime, email, http, file, image, hidden.'),
 		'options' => array('type' => 'array', 'items' => $opt, 'maxItems' => 100, 'description' => 'Valores de una lista fija (plist, plistm, rlist).'),
 		'list' => array('type' => 'object', 'required' => array('table', 'key', 'label'), 'additionalProperties' => false, 'description' => 'Lista de otra tabla (plistdb...).',
 			'properties' => array('table' => array('type' => 'string'), 'key' => array('type' => 'string', 'description' => 'Columna(s) clave, separadas por comas; se llaman igual en las dos tablas.'),
@@ -347,7 +348,7 @@ function mcp_dev_apply_field(&$F, $i, $name, $props, $ctx, $table, &$cache, $is_
 		mcp_dev_set($F, 'DTYPE'.$i, $widget);
 	}
 	$static = in_array($widget, array('plist', 'plistm', 'rlist', 'checkbox'), true);
-	$dblist = in_array($widget, array('plistdb', 'plistdbm', 'rlistdb', 'popupdb', 'checkboxdbm'), true);
+	$dblist = in_array($widget, mcp_dev_dblist_widgets(), true);
 	if (isset($props['options'])) {
 		if (!$static) mcp_dev_err("options solo vale con widget plist, plistm, rlist o checkbox ($name).");
 		$items = array();
@@ -363,7 +364,7 @@ function mcp_dev_apply_field(&$F, $i, $name, $props, $ctx, $table, &$cache, $is_
 		if (!$items) mcp_dev_err("Faltan opciones en $name.");
 		mcp_dev_set($F, 'EXTRA'.$i, $widget === 'checkbox' ? substr($items[0], 0, strpos($items[0], ':')).':'.substr($items[1], 0, strpos($items[1], ':')) : implode(',', $items));
 	} elseif (isset($props['list'])) {
-		if (!$dblist) mcp_dev_err("list solo vale con widget plistdb, plistdbm, rlistdb, popupdb o checkboxdbm ($name).");
+		if (!$dblist) mcp_dev_err("list solo vale con widget ".implode(', ', mcp_dev_dblist_widgets())." ($name).");
 		$l = $props['list'];
 		$t = isset($l['table']) ? (string)$l['table'] : '';
 		if (!mcp_dev_ident_ok($t)) mcp_dev_err("Tabla no válida en la lista de $name.");
